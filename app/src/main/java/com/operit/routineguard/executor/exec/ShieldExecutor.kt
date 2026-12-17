@@ -35,6 +35,27 @@ object ShieldExecutor {
             append(" → ").append(if (result.ok) "成功" else "失败")
             if (!result.ok) append("（").append(result.brief()).append('）')
         }
+
+        /**
+         * 供「复制」用的纯文本全文。
+         * 屏幕识别常把 shell 输出认错（`s0` 认成 `sO`、`AN00` 认成 `ANO0`），
+         * 所以详情必须能原样复制出去，别靠截图。
+         */
+        fun toText(): String = buildString {
+            append("[").append(formatTime(at)).append("] ")
+            append(action)
+            if (target != null) append(' ').append(target)
+            append(if (result.ok) " → 成功" else " → 失败")
+            append("  exit=").append(result.exitCode)
+            if (result.stdout.isNotBlank()) append('\n').append(result.stdout.trim())
+            if (result.stderr.isNotBlank()) append("\n[stderr]\n").append(result.stderr.trim())
+            if (result.failure != null) append("\n[failure] ").append(result.failure)
+        }
+    }
+
+    private fun formatTime(millis: Long): String {
+        val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+        return fmt.format(java.util.Date(millis))
     }
 
     private val seq = AtomicLong(0)

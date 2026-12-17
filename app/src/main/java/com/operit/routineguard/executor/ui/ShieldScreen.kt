@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -287,6 +288,7 @@ private fun SelectedPanel(
 private fun RecordRow(rec: ShieldExecutor.Record) {
     val ok = rec.result.ok
     val color = if (ok) Color(0xFF2E7D32) else Color(0xFFC62828)
+    val context = LocalContext.current
     Column(
         Modifier
             .fillMaxWidth()
@@ -316,7 +318,23 @@ private fun RecordRow(rec: ShieldExecutor.Record) {
             if (isEmpty()) append("exit=").append(rec.result.exitCode)
         }
         Spacer(Modifier.height(2.dp))
-        Text(detail, fontSize = 11.sp, color = Color.DarkGray)
+        // 输出可选择 + 可复制：屏幕识别靠不住（s0 认成 sO、AN00 认成 ANO0）
+        SelectionContainer {
+            Text(detail, fontSize = 11.sp, color = Color.DarkGray)
+        }
+
+        // 复制按钮：整条记录（含完整 stdout，不截断）
+        TextButton(
+            onClick = {
+                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("guard-record", rec.toText()))
+            },
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+            modifier = Modifier.height(26.dp)
+        ) {
+            Text("复制", fontSize = 11.sp)
+        }
     }
 }
 
