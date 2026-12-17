@@ -1,0 +1,15 @@
+# 统一换行，避免 Windows/Linux 互相报警
+* text=auto
+
+*.kt    text
+*.kts   text
+*.xml   text
+*.md    text
+*.json  text
+*.properties text
+
+*.bat   text eol=crlf
+gradlew text eol=lf
+*.jar   binary
+*.png   binary
+*.apk   binary
