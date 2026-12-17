@@ -315,6 +315,36 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
 
+            // ---- 分组共用额度 ----
+            GroupRulesCard(
+                rules = rules,
+                apps = apps ?: emptyList(),
+                nameOf = nameOf,
+                onRulesChange = { new -> rules = new; store.saveRules(new) },
+                onNeedApps = { if (apps == null) apps = AppCatalog.load(app) }
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            // ---- 夜间门禁 ----
+            CurfewCard(
+                rules = rules,
+                apps = apps ?: emptyList(),
+                nameOf = nameOf,
+                onRulesChange = { new -> rules = new; store.saveRules(new) },
+                onNeedApps = { if (apps == null) apps = AppCatalog.load(app) }
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            // ---- 在场模式 ----
+            PresenceCard(
+                rules = rules,
+                onRulesChange = { new -> rules = new; store.saveRules(new) }
+            )
+
+            Spacer(Modifier.height(12.dp))
+
             // ---- 规则列表 ----
             Card(
                 shape = RoundedCornerShape(16.dp),
