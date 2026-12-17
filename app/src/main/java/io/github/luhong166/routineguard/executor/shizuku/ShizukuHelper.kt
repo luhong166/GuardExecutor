@@ -1,4 +1,4 @@
-package com.operit.routineguard.executor.shizuku
+package io.github.luhong166.routineguard.executor.shizuku
 
 import android.content.Context
 import android.os.IBinder

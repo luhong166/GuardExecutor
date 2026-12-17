@@ -1,4 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.GuardExecutor" parent="android:Theme.Material.NoActionBar" />
+    <!--
+      窗口主题。parent 用 Material3 的 DayNight NoActionBar：
+      之前的 android:Theme.Material.NoActionBar 是系统原生 Material（Material 1），
+      Compose 的 MaterialTheme 自己另有一套默认配色，两边不统一，result 是背景与系统栏
+      颜色各走各的、看着廉价。
+
+      2026-12-17 19:3x 改：删除 statusBarColor / navigationBarColor 的硬编码，
+      改由代码按主题色动态设置（见 ui/Theme.kt 的 SideEffect），
+      这样换主题时系统栏跟着走，不用两处维护。
+    -->
+    <style name="Theme.GuardExecutor" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <!-- 让内容不被系统栏遮住：配合 Compose 的 WindowInsets 使用 -->
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
 </resources>

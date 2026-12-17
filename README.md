@@ -1,6 +1,6 @@
 # 管控执行器 App
 
-`com.operit.routineguard.executor` —— 配套 Operit 2 插件 **作息与限时管控**（`com.operit.routine_guard`）的 Android 执行器。
+`io.github.luhong166.routineguard.executor` —— 配套 Operit 2 插件 **作息与限时管控**（`com.operit.routine_guard`）的 Android 执行器。
 
 ## 这是什么
 

@@ -1,4 +1,4 @@
-package com.operit.routineguard.executor.ui
+package io.github.luhong166.routineguard.executor.ui
 
 import android.app.Application
 import android.content.Context
@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,8 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.operit.routineguard.executor.exec.ShieldExecutor
-import com.operit.routineguard.executor.shizuku.ShizukuHelper
+import io.github.luhong166.routineguard.executor.exec.ShieldExecutor
+import io.github.luhong166.routineguard.executor.shizuku.ShizukuHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -59,7 +62,7 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ShieldScreen(app: Application) {
+fun ShieldScreen(app: Application, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
 
     var state by remember { mutableStateOf(ShizukuHelper.state()) }
@@ -99,10 +102,22 @@ fun ShieldScreen(app: Application) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            // 避开通知栏与导航栏（背景仍铺满，只是内容不压进去）
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Spacer(Modifier.height(4.dp))
+
+        // 返回引导页
+        if (onBack != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = onBack,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                ) { Text("← 权限页") }
+            }
+        }
 
         StateCard(state, version) {
             // 点击：未运行时提示去开 Shizuku；有权限时探活；没权限时申请

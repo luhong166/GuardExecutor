@@ -1,7 +1,7 @@
-package com.operit.routineguard.executor
+package io.github.luhong166.routineguard.executor
 
 import android.app.Application
-import com.operit.routineguard.executor.shizuku.ShizukuHelper
+import io.github.luhong166.routineguard.executor.shizuku.ShizukuHelper
 
 class GuardApp : Application() {
     override fun onCreate() {

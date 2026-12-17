@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#1B3A5C</color>
+
+    <!--
+      窗口底色。与 Compose 侧 ui/Theme.kt 里的 SurfaceGray (#F7F8FA) 保持一致，
+      这样从窗口背景过渡到 Compose 背景看不出接缝。
+
+      为什么不直接用 @android:color/white：纯白偏刺眼，且与卡片（也是接近白）没有层次，
+      看着像糊成一片。冷一点的极浅灰能在明度上把卡片托出来，靠明度差分层而不是画描边。
+    -->
+    <color name="window_background">#F7F8FA</color>
 </resources>

@@ -1,4 +1,4 @@
-package com.operit.routineguard.executor.shizuku
+package io.github.luhong166.routineguard.executor.shizuku
 
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku

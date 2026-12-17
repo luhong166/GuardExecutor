@@ -16,6 +16,8 @@
     <!-- 查已装应用清单，用于选应用 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+    <!-- 电池优化豁免：没有它 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 会被系统直接拒绝（点了没反应） -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>
         <intent>

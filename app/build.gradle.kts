@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "com.operit.routineguard.executor"
+    namespace = "io.github.luhong166.routineguard.executor"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.operit.routineguard.executor"
+        applicationId = "io.github.luhong166.routineguard.executor"
         minSdk = 29          // Android 10 起，UsageStats/前台服务相关 API 都齐
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 7
+        versionName = "0.1.6"
     }
 
     buildTypes {

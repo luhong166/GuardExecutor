@@ -1,4 +1,4 @@
-package com.operit.routineguard.executor
+package io.github.luhong166.routineguard.executor
 
 import android.app.Notification
 import android.app.NotificationChannel

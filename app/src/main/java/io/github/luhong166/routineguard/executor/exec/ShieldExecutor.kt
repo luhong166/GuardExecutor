@@ -1,9 +1,9 @@
-package com.operit.routineguard.executor.exec
+package io.github.luhong166.routineguard.executor.exec
 
 import android.os.Handler
 import android.os.Looper
-import com.operit.routineguard.executor.shizuku.ShizukuHelper
-import com.operit.routineguard.executor.shizuku.ShellExecutor
+import io.github.luhong166.routineguard.executor.shizuku.ShizukuHelper
+import io.github.luhong166.routineguard.executor.shizuku.ShellExecutor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
