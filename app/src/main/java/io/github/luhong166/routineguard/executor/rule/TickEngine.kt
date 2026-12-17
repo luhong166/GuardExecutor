@@ -142,7 +142,7 @@ object TickEngine {
                         }
 
                         is SuspensionMath.Release.Yes -> {
-                            val ok = runShell { ShieldExecutor.unsuspend(rec.pkg, it) }
+                            val ok = ShieldExecutor.unsuspendBlocking(rec.pkg).ok
                             if (ok) {
                                 suspension = suspension.minus(rec.pkg)
                                 released += ReleaseLog(rec.pkg, verdict.reason)
@@ -159,6 +159,26 @@ object TickEngine {
                     }
                 }
             }
+        }
+
+        // ---- 总开关（0.4.3 新增）----
+        // 关掉后：不采样、不记账、不判定、不封禁；但上面的解封照跑——
+        // 总开关是「暂停管控」，不是「把已经锁住的应用永远锁死」。
+        if (!settings.enabled) {
+            runCatching { store.saveSuspension(suspension) }
+            val round = Round(
+                foreground = null,
+                source = ForegroundSampler.Source.NONE,
+                decision = Decision.Allow(reason = "总开关已关，暂停管控"),
+                executed = false,
+                released = released,
+                problem = problem,
+                atMillis = now,
+                suspendedNow = suspension.items.values.toList(),
+                stats = stats
+            )
+            lastRound = round
+            return round
         }
 
         // ---- 1. 采样 ----
@@ -215,7 +235,7 @@ object TickEngine {
                     )
                 )
             } else {
-                val ok = runShell { ShieldExecutor.suspend(decision.packageName, it) }
+                val ok = ShieldExecutor.suspendBlocking(decision.packageName).ok
                 executed = ok
                 if (ok) {
                     val earliest = when (decision.kind) {
@@ -320,25 +340,13 @@ object TickEngine {
     }
 
     /**
-     * 阻塞地跑一条 shell 动作并等结果。
+     * 阻塞地跑一条 shell 动作并等结果（旧版）。
      *
-     * 为什么要等：`ShieldExecutor` 是异步队列（回调在主线程），不等就拿不到成败，
-     * 那 `Round.executed` 就是编的。`pm` 正常几百毫秒，超时说明卡住，
-     * 宁可记"未成功"也不让 tick 一直挂着。
+     * 【已弃用】旧版靠 `ShieldExecutor` 的 main.post 回调 + CountDownLatch 等结果，
+     * 调用方在主线程时必死锁（0.4.2 的「只能锁不能解」）。现统一改用
+     * `ShieldExecutor.suspendBlocking / unsuspendBlocking`（Future 等 worker，不依赖主线程）。
+     * 这里保留说明，不留死代码。
      */
-    private fun runShell(action: ((ShieldExecutor.Record) -> Unit) -> Unit): Boolean {
-        val latch = CountDownLatch(1)
-        var ok = false
-        return try {
-            action { rec ->
-                ok = rec.result.ok
-                latch.countDown()
-            }
-            if (latch.await(SHELL_TIMEOUT_SECONDS, TimeUnit.SECONDS)) ok else false
-        } catch (e: Exception) {
-            false
-        }
-    }
 
     /** 给界面用：读出当前账本的当日累计，不清零、不修改。 */
     fun peekLedger(context: Context): Ledger =
@@ -387,7 +395,7 @@ object TickEngine {
         if (ShizukuHelper.state() != ShizukuHelper.State.GRANTED) return false
         if (store.loadSuspension().has(pkg)) return true
 
-        val ok = runShell { ShieldExecutor.suspend(pkg, it) }
+        val ok = ShieldExecutor.suspendBlocking(pkg).ok
         if (!ok) return false
 
         val now = System.currentTimeMillis()
@@ -422,7 +430,7 @@ object TickEngine {
         if (!state.has(pkg)) return true
         if (ShizukuHelper.state() != ShizukuHelper.State.GRANTED) return false
 
-        val ok = runShell { ShieldExecutor.unsuspend(pkg, it) }
+        val ok = ShieldExecutor.unsuspendBlocking(pkg).ok
         if (ok) store.saveSuspension(state.minus(pkg))
         ok
     }

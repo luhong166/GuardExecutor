@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">管控执行器</string>
+    <string name="accessibility_label">管控执行器 · 切换监听</string>
+    <string name="accessibility_desc">只用来听「前台窗口换了哪个应用」这一件事，切换应用时立刻触发一次检查，不用等一分钟。不读取屏幕内容、不读取文字、不联网。</string>
 </resources>

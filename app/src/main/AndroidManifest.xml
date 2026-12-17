@@ -68,6 +68,21 @@
                 android:value="应用使用时长管控：按用户设定的规则计时并冻结超限应用，需常驻运行以便每分钟采样与判定" />
         </service>
 
+        <!-- 切换监听：无障碍服务，只用来听「前台窗口换了哪个应用」并立刻催一轮 tick。
+             canRetrieveWindowContent=false：不读屏幕内容，只取包名。 -->
+        <service
+            android:name=".sample.GuardAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/guard_accessibility" />
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

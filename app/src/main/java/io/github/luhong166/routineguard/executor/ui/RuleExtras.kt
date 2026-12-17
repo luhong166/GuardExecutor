@@ -14,13 +14,18 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -140,11 +145,13 @@ fun TestLockCard(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val store = remember { RuleStore(app) }
+    val scope = rememberCoroutineScope()
 
     var apps by remember { mutableStateOf<List<AppCatalog.Entry>?>(null) }
     var showPicker by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<AppCatalog.Entry?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -178,24 +185,38 @@ fun TestLockCard(
             // 不能让人往下翻一大段去控制台的封禁名单里点。
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    enabled = target != null,
+                    enabled = target != null && !busy,
                     onClick = {
                         val entry = target ?: return@Button
-                        val ok = runTestLock(app, store, entry.packageName)
-                        message = if (ok) "已封住「${entry.label}」，10 秒后自动解。"
-                        else "封禁没成功——看看权限页的 Shizuku 授权是不是没给。"
-                        onDone()
+                        busy = true
+                        // 放 IO 线程：封禁要走 shell，主线程上等会卡住界面
+                        // （0.4.2 的「只能锁不能解」就是主线程等回调等不到）
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                runTestLock(app, store, entry.packageName)
+                            }
+                            message = if (ok) "已封住「${entry.label}」，10 秒后自动解。"
+                            else "封禁没成功——看看权限页的 Shizuku 授权是不是没给。"
+                            busy = false
+                            onDone()
+                        }
                     }
                 ) { Text("封住它试试") }
 
                 OutlinedButton(
-                    enabled = target != null,
+                    enabled = target != null && !busy,
                     onClick = {
                         val entry = target ?: return@OutlinedButton
-                        val ok = TickEngine.forceRelease(context, entry.packageName)
-                        message = if (ok) "已解开「${entry.label}」。"
-                        else "没解开——可能是它本来就没被封，或 Shizuku 授权没给。"
-                        onDone()
+                        busy = true
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                TickEngine.forceRelease(app, entry.packageName)
+                            }
+                            message = if (ok) "已解开「${entry.label}」。"
+                            else "没解开——可能是它本来就没被封，或 Shizuku 授权没给。"
+                            busy = false
+                            onDone()
+                        }
                     }
                 ) { Text("解除") }
             }

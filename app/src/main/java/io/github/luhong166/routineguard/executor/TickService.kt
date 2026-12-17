@@ -86,6 +86,7 @@ class TickService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         createChannel()
         startForegroundWithType(buildNotification("正在启动…"))
     }
@@ -123,6 +124,7 @@ class TickService : Service() {
         handler.removeCallbacks(loop)
         workerThread.quitSafely()
         cancelNext()
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
@@ -142,6 +144,11 @@ class TickService : Service() {
 
         val text = describe(round)
         updateNotification(text)
+
+        // 每轮结束都重排一次闹钟（0.4.3 加）：
+        // 以前只在 onStartCommand 里排，等于「下一分钟」全押在闹钟自己叫醒自己这条链上。
+        // 现在循环每跑一轮就顺手把闹钟续上，链断了也能被重新接上。
+        scheduleNext()
     }
 
     /** 把一轮结果说成人话。通知栏空间小，最多两行。 */
@@ -263,6 +270,32 @@ class TickService : Service() {
         private const val INTERVAL_MILLIS = 60_000L
 
         private const val ACTION_TICK = "io.github.luhong166.routineguard.executor.TICK"
+
+        /** 正在跑的服务实例。切换监听催 tick 时直接用，不必再走 startService（后台启动受限）。 */
+        @Volatile
+        private var instance: TickService? = null
+
+        /** 上一次被催的时刻（uptimeMillis），用于节流。 */
+        @Volatile
+        private var lastNudge = 0L
+
+        /**
+         * 催内核立刻跑一轮（切换应用时由无障碍服务调）。
+         *
+         * 节流 1.5 秒：窗口事件很密，不节流会把内核压垮。
+         * 服务没在跑时退回 [start]——但那种情况下多半是总开关关了或用户手动停了。
+         */
+        fun nudge(context: Context) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastNudge < 1_500L) return
+            lastNudge = now
+            val svc = instance
+            if (svc != null) {
+                svc.handler.post { svc.runRound() }
+            } else {
+                runCatching { start(context) }
+            }
+        }
 
         /** 启动内核。从 Activity 或开机自启里调。 */
         fun start(context: Context) {

@@ -82,7 +82,10 @@ object PermissionCenter {
         BATTERY,
 
         /** 精确闹钟（Android 12 起要用户单独允许） */
-        EXACT_ALARM
+        EXACT_ALARM,
+
+        /** 无障碍服务（切换监听：切换应用时立刻催一轮 tick） */
+        ACCESSIBILITY
     }
 
     /**
@@ -93,6 +96,7 @@ object PermissionCenter {
         usageStatsItem(app),
         notificationItem(app),
         shizukuItem(app),
+        accessibilityItem(app),
         exactAlarmItem(app),
         batteryItem(app)
     )
@@ -194,6 +198,31 @@ object PermissionCenter {
         )
     }
 
+    // ---- 无障碍服务（切换监听）----
+    // 不是必须的权限：不开也能用，只是采样要等每分钟那一轮。
+    // 开了以后，切换应用的瞬间就会催一轮 tick——用户 2026-12-17 22:4x 点名要的
+    // 「切换 APP 的瞬间采集到」。判定用系统设置里的已启用列表，不用 bind 状态。
+    private fun accessibilityItem(app: Application): Item {
+        val enabled = isAccessibilityEnabled(app)
+        return Item(
+            id = "accessibility",
+            title = "切换监听（无障碍）",
+            why = "切换应用的瞬间就触发一次检查，不用等一分钟。只读包名，不读屏幕内容。",
+            status = if (enabled) Status.GRANTED else Status.MISSING,
+            action = if (enabled) null else Action.SpecialPage(SpecialKind.ACCESSIBILITY)
+        )
+    }
+
+    /** 无障碍服务是否已启用。 */
+    fun isAccessibilityEnabled(context: Context): Boolean {
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val me = context.packageName + "/" + "io.github.luhong166.routineguard.executor.sample.GuardAccessibilityService"
+        return enabled.split(':').any { it.equals(me, ignoreCase = true) }
+    }
+
     // ---- 精确闹钟 ----
     // Android 12 起 SCHEDULE_EXACT_ALARM 变成需要用户单独允许的特殊权限；
     // Android 13 起新装默认关闭，不判就会以为能精准每分钟触发、实则被延后。
@@ -226,7 +255,7 @@ object PermissionCenter {
         return Item(
             id = "battery",
             title = "忽略电池优化",
-            why = "国产系统会冻后台服务，允许后才稳定。建议开，不开也能用。",
+            why = "国产系统会冻后台服务，熄屏后 tick 会被拖慢甚至停掉。这一项要开，不然熄屏后可能几分钟才动一次。",
             status = if (ignoring) Status.GRANTED else Status.MISSING,
             action = if (ignoring) null else Action.SpecialPage(SpecialKind.BATTERY)
         )
@@ -265,6 +294,12 @@ object PermissionCenter {
             // 改为落到「电池优化列表」页，用户在那里把本应用选成「不限制」，路径更稳。
             SpecialKind.BATTERY ->
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+
+            // 无障碍：去系统无障碍列表，用户自己找「管控执行器 · 切换监听」打开
+            SpecialKind.ACCESSIBILITY ->
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
         }

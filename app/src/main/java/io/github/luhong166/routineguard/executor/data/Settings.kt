@@ -49,6 +49,12 @@ data class Settings(
     /** 是否已看过「声明」页（首次进入引导用，不做强制） */
     @SerialName("declarationSeen") val declarationSeen: Boolean = false,
 
+    /**
+     * 管控总开关（0.4.3 新增）。
+     * false = 暂停管控：不采样、不记账、不判定、不封禁；已封禁的仍按原规则解封。
+     */
+    @SerialName("enabled") val enabled: Boolean = true,
+
     /** 设置最后修改时刻 */
     @SerialName("updatedAtMillis") val updatedAtMillis: Long = 0
 ) {

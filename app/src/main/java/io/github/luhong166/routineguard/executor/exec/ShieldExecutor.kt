@@ -84,6 +84,53 @@ object ShieldExecutor {
         }
     }
 
+    /**
+     * 阻塞版：在 worker 线程跑完，把结果直接还给调用线程。
+     *
+     * 【为什么要有这一版——0.4.2 的「只能锁不能解」就是缺了它】
+     * [post] 的回调走 `main.post`。如果调用方在主线程上等结果（例如按钮 onClick 里
+     * 调 TickEngine.forceRelease → runShell 里 CountDownLatch.await(15s)），主线程被
+     * await 卡住 → main.post 的回调永远排不上 → latch 永远不 countDown → 白等 15 秒
+     * 超时返回 false。用户看到的就是「点了解除没反应」。
+     * 这一版用 Future 等 worker 的结果，**不依赖主线程**，谁调都能拿到真结果。
+     * 回调仍照旧 post 到主线程，界面监听不受影响。
+     */
+    private fun runBlocking(
+        action: String,
+        target: String?,
+        block: () -> ShellExecutor.Result
+    ): ShellExecutor.Result {
+        val id = seq.incrementAndGet()
+        val future = worker.submit<ShellExecutor.Result> {
+            val result = try {
+                block()
+            } catch (t: Throwable) {
+                ShellExecutor.Result(-1, "", "", failure = "exception:${t.javaClass.simpleName}:${t.message}")
+            }
+            val rec = Record(id, action, target, result)
+            synchronized(history) {
+                history.addLast(rec)
+                while (history.size > HISTORY_CAP) history.removeFirst()
+            }
+            main.post { listeners.toList().forEach { it(rec) } }
+            result
+        }
+        return try {
+            future.get(20, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (t: Throwable) {
+            future.cancel(true)
+            ShellExecutor.Result(-1, "", "", failure = "blocking_wait_failed:${t.javaClass.simpleName}")
+        }
+    }
+
+    /** 阻塞冻结。**不得在主线程调用**（会卡住界面），请放 IO 线程。 */
+    fun suspendBlocking(packageName: String): ShellExecutor.Result =
+        runBlocking("suspend", packageName) { ShellExecutor.suspendApp(packageName) }
+
+    /** 阻塞解冻。**不得在主线程调用**（会卡住界面），请放 IO 线程。 */
+    fun unsuspendBlocking(packageName: String): ShellExecutor.Result =
+        runBlocking("unsuspend", packageName) { ShellExecutor.unsuspendApp(packageName) }
+
     private val listeners = mutableListOf<(Record) -> Unit>()
 
     fun observe(onRecord: (Record) -> Unit) {
