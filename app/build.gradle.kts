@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.luhong166.routineguard.executor"
         minSdk = 29          // Android 10 起，UsageStats/前台服务相关 API 都齐
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.2.1"
+        versionCode = 10
+        versionName = "0.3.0"
     }
 
     buildTypes {

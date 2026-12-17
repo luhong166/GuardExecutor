@@ -70,8 +70,14 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
     var ledger by remember { mutableStateOf(TickEngine.peekLedger(app)) }
     var lastResult by remember { mutableStateOf<TickEngine.Round?>(TickEngine.lastRound) }
 
-    // 建规则用的小表单
+    // 已装应用清单：只在需要选应用时加载一次，不每次重组都扫包（那是几十毫秒的 IO）
+    var apps by remember { mutableStateOf<List<AppCatalog.Entry>?>(null) }
+    var showPicker by remember { mutableStateOf(false) }
+    val nameOf = remember(apps) { buildMap { apps?.forEach { put(it.packageName, it.label) } } }
+
+    // 建规则用的小表单。选中应用后会把包名与名称一起填进来。
     var pkg by remember { mutableStateOf("") }
+    var pickedLabel by remember { mutableStateOf("") }
     var singleMin by remember { mutableStateOf("") }
     var dailyMin by remember { mutableStateOf("") }
 
@@ -116,7 +122,7 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
                     Text("当前状态", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "前台：" + (ledger.currentPackage ?: "—"),
+                        "前台：" + (ledger.currentPackage?.let { nameOf[it] ?: it } ?: "—"),
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -185,13 +191,27 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
                 Column(Modifier.padding(20.dp)) {
                     Text("加一条单应用限时", fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = pkg,
-                        onValueChange = { pkg = it.trim() },
-                        label = { Text("包名，如 com.ss.android.ugc.aweme") },
-                        singleLine = true,
+                    // 选应用，不是填包名。手打包名没人记得住，那是把门槛设在用户做不到的地方。
+                    OutlinedButton(
+                        onClick = {
+                            if (apps == null) apps = AppCatalog.load(app)
+                            showPicker = true
+                        },
                         modifier = Modifier.fillMaxWidth()
-                    )
+                    ) {
+                        Text(
+                            if (pkg.isNotBlank()) (pickedLabel.ifBlank { pkg }) + " · 换一个"
+                            else "选应用"
+                        )
+                    }
+                    if (pkg.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            pkg,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -219,14 +239,14 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
                                     packages = setOf(pkg),
                                     singleMaxSeconds = singleMin.toLongOrNull()?.times(60),
                                     dailyMaxSeconds = (dailyMin.toLongOrNull() ?: 0L) * 60,
-                                    label = pkg.substringAfterLast('.')
+                                    label = pickedLabel.ifBlank { pkg.substringAfterLast('.') }
                                 )
                                 rules = rules.copy(
                                     appLimits = rules.appLimits + rule,
                                     updatedAtMillis = System.currentTimeMillis()
                                 )
                                 store.saveRules(rules)
-                                pkg = ""; singleMin = ""; dailyMin = ""
+                                pkg = ""; pickedLabel = ""; singleMin = ""; dailyMin = ""
                             }
                         ) { Text("加进去") }
                         OutlinedButton(onClick = {
@@ -314,7 +334,7 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(r.packages.firstOrNull() ?: "—", fontSize = 14.sp)
+                                    Text(r.label.ifBlank { r.packages.firstOrNull() ?: "—" }, fontSize = 14.sp)
                                     Text(
                                         buildString {
                                             append("单次 ")
@@ -346,6 +366,20 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(24.dp))
+        }
+
+        // 选应用弹窗。apps 为空时先加载一次，之后复用同一份清单——
+        // 每开一次都重扫会卡，且清单在一次会话里几乎不会变。
+        if (showPicker) {
+            AppPickerDialog(
+                apps = apps ?: emptyList(),
+                onPick = { entry ->
+                    pkg = entry.packageName
+                    pickedLabel = entry.label
+                    showPicker = false
+                },
+                onDismiss = { showPicker = false }
+            )
         }
     }
 }
