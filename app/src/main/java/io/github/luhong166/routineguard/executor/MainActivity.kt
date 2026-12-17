@@ -19,6 +19,7 @@ import io.github.luhong166.routineguard.executor.perm.PermissionCenter
 import io.github.luhong166.routineguard.executor.shizuku.ShizukuHelper
 import io.github.luhong166.routineguard.executor.ui.GuardTheme
 import io.github.luhong166.routineguard.executor.ui.PermissionScreen
+import io.github.luhong166.routineguard.executor.ui.RuleScreen
 import io.github.luhong166.routineguard.executor.ui.ShieldScreen
 
 /**
@@ -66,20 +67,24 @@ class MainActivity : ComponentActivity() {
         ShizukuHelper.init(application)
 
         setContent {
-            var showingShield by remember { mutableStateOf(false) }
+            var page by remember { mutableStateOf(0) }
             GuardTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    if (showingShield) {
-                        ShieldScreen(
-                            app = application,
-                            onBack = { showingShield = false }
-                        )
-                    } else {
-                        PermissionScreen(
+                    when (page) {
+                        0 -> PermissionScreen(
                             app = application,
                             resumeTick = resumeTick,
                             onPermissionClick = ::handlePermissionAction,
-                            onGoShield = { showingShield = true }
+                            onGoShield = { page = 1 },
+                            onGoRules = { page = 2 }
+                        )
+                        1 -> ShieldScreen(
+                            app = application,
+                            onBack = { page = 0 }
+                        )
+                        else -> RuleScreen(
+                            app = application,
+                            onBack = { page = 0 }
                         )
                     }
                 }
