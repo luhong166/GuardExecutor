@@ -10,7 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import io.github.luhong166.routineguard.executor.rule.Decision
 import io.github.luhong166.routineguard.executor.rule.TickEngine
@@ -18,16 +20,48 @@ import io.github.luhong166.routineguard.executor.rule.TickEngine
 /**
  * 管控内核前台服务。
  *
- * 三件事：
- * ① 挂常驻通知，让自己不被系统随手掐；
- * ② 用 `setExactAndAllowWhileIdle` 排下一分钟的 tick（不是 `setRepeating`：
- *    从 5.0 起 `setRepeating` 被当作不精确闹钟，实际间隔会被拉长到十几分钟甚至更久）；
- * ③ 每轮把 TickEngine 的结果写进通知文案，用户下拉就能看到当前状态。
+ * **为什么是前台服务**：每分钟要读一次前台应用、要执行 `pm suspend`，
+ * 后台服务在荣耀这类 ROM 上几分钟就被清。前台服务带常驻通知，是唯一能长期活着的形态。
  *
- * 这里不写业务逻辑——采样、记账、判定、执行都在 TickEngine 里。
- * Service 只是"按时的闹钟 + 一块显示板"，换触发方式时只改这一层。
+ * **两套计时，各管一段**（这一点改过一版，原因写在下面）：
+ *
+ * ① **进程存活期间用内部循环**（`Handler.postDelayed` 每 60 秒），计时准、成本低。
+ * ② **闹钟只作兜底与唤醒**：进程被杀后靠它重建，屏幕熄灭进入 Doze 时靠它唤醒 CPU。
+ *
+ * 为什么不只靠闹钟（0.3.1 及以前的写法）：`setExactAndAllowWhileIdle` 在 Doze 下
+ * 被系统限制成**每 15 分钟才允许一次**。也就是说只靠闹钟，熄屏后计时精度会掉到 15 分钟，
+ * 记账就会粗到没法用（间隔封顶 600 秒，15 分钟一次等于每次都被截到 10 分钟，平白少算）。
+ * 而 `setAlarmClock` 虽然不受该限制，但会在状态栏常驻一个闹钟图标——为了计时而逼用户
+ * 天天看一个闹钟图标，代价不对等。故：活着时自己数，睡着时才靠闹钟叫醒。
+ *
+ * **前台服务类型用 `specialUse` 不用 `dataSync`**（0.3.2 改）：
+ * - `dataSync` 在 Android 15（targetSdk 35）被限制为**每天最多 6 小时**，超时系统强制停服务。
+ *   一个要全天跑的内核挂 `dataSync`，等于每 6 小时静默死一次，而用户看不出为什么。
+ * - 语义上也不对：本服务不同步任何数据，它做的是「采样 + 判定 + 封禁」。
+ * - `specialUse` 是官方留给「其他无法归类用途」的类型，且 Android 15 允许它从
+ *   `BOOT_COMPLETED` 启动（`dataSync` 等类型从开机广播启动会被系统拒掉）。
  */
 class TickService : Service() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var looping = false
+
+    /** 内部循环体。跑一轮，然后排 60 秒后再跑。 */
+    private val loop = object : Runnable {
+        override fun run() {
+            if (!looping) return
+            runRound()
+            // 固定间隔排下一次：不用「跑完再等 60 秒」，否则每轮的执行耗时会累积成漂移。
+            // 以服务启动时刻为锚点算下一次的绝对时间，让长期平均间隔稳定在 60 秒。
+            val now = SystemClock.elapsedRealtime()
+            val next = lastAnchor + INTERVAL_MILLIS
+            lastAnchor = if (next > now) next else now + INTERVAL_MILLIS
+            handler.postAtTime(this, lastAnchor)
+        }
+    }
+
+    /** 循环的锚点（`elapsedRealtime` 毫秒）。用于把长期间隔钉在 60 秒。 */
+    private var lastAnchor = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -36,11 +70,20 @@ class TickService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action
+        // 先把常驻通知挂上——无论从哪条通道进来（开机广播、界面启动、闹钟唤醒），
+        // 这一步都必须做，否则服务会被系统当成后台服务清掉。
+        updateNotification("正在运行…")
 
-        // 由闹钟唤醒：跑一轮，然后排下一轮
-        // 从界面点进来：同样跑一轮，保证点了就有效果
+        // 立刻跑一轮，点了就有反馈，不必等满一分钟
         runRound()
+
+        if (!looping) {
+            looping = true
+            lastAnchor = SystemClock.elapsedRealtime() + INTERVAL_MILLIS
+            handler.postAtTime(loop, lastAnchor)
+        }
+
+        // 闹钟兜底：即使进程被杀或进入 Doze，也能被叫回来重建这个服务
         scheduleNext()
 
         // START_STICKY：被系统杀掉后自动重建。重建时 onStartCommand 的 intent 为 null，
@@ -51,6 +94,8 @@ class TickService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        looping = false
+        handler.removeCallbacks(loop)
         cancelNext()
         super.onDestroy()
     }
@@ -94,13 +139,15 @@ class TickService : Service() {
         }
     }
 
-    // ---- 闹钟 ----
+    // ---- 闹钟（只作兜底与唤醒）----
 
     private fun scheduleNext() {
         val am = getSystemService(AlarmManager::class.java) ?: return
         val at = SystemClock.elapsedRealtime() + INTERVAL_MILLIS
         val pi = tickPendingIntent()
-        // 精确 + 允许空闲期执行：这两点缺一个，屏幕熄灭后 tick 就会被拖到几十分钟一次
+        // 精确 + 允许空闲期执行：这两点缺一个，屏幕熄灭后就更叫不醒。
+        // Doze 下这个接口实为 15 分钟一次——这不是缺陷，是系统的省电约定；
+        // 精度靠上面的内部循环保证，闹钟只负责把进程叫回来。
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
             // 精确闹钟权限没给：退到不精确的，虽然会漂但总比不跑强。
             // 这件事必须让用户知道，所以写进通知——静默降级是最坑人的做法。
@@ -159,7 +206,9 @@ class TickService : Service() {
 
     private fun startForegroundWithType(notification: Notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFY_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            // specialUse：本服务不同步数据，做的是采样与封禁。
+            // 用 dataSync 会在 Android 15 被限成每天 6 小时，等于定时自尽。
+            startForeground(NOTIFY_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(NOTIFY_ID, notification)
         }

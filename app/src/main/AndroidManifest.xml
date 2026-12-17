@@ -9,7 +9,12 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- 前台服务常驻通知 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!--
+      前台服务类型用 specialUse 不用 dataSync：
+      dataSync 在 Android 15 被限成每天最多 6 小时、超时系统强停服务；
+      本服务不同步数据，做的是采样与封禁，语义也对不上 specialUse 之外的任何一类。
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 开机自启（重启后管控不能断） -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -53,11 +58,15 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
-        <!-- 每分钟 tick 的前台服务（内核） -->
+        <!-- 每分钟 tick 的前台服务（内核）。specialUse 必须带用途说明，否则系统拒绝启动。 -->
         <service
             android:name=".TickService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="应用使用时长管控：按用户设定的规则计时并冻结超限应用，需常驻运行以便每分钟采样与判定" />
+        </service>
 
         <receiver
             android:name=".BootReceiver"
@@ -66,9 +75,5 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
-
-        <receiver
-            android:name=".TickAlarmReceiver"
-            android:exported="false" />
     </application>
 </manifest>
