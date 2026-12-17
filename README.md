@@ -70,6 +70,8 @@ apksigner verify --print-certs GuardExecutor-x.y.z.apk
 
 ## 状态
 
-第一版地基已通：Shizuku 状态与授权、按 shell 身份执行命令（`newProcess` 反射）、冻结/解冻单个应用、执行记录（最近 50 条）。首页是测试页，手动填包名即可验证「真能封住一个应用」。
+规则引擎、计时账本、每分钟 tick、封禁与自动解封、分组/夜间门禁/在场模式、白名单、
+控制台与设置页均已实现。详见 `执行器App-开发日志.md`。
 
-尚未实现：UsageStats 前台采样、规则引擎、计时、`/sdcard/OperitGuard/` 五文件读写与验签、命令通道、五个正式页面。
+尚未实现：`/sdcard/OperitGuard/` 的规则/状态/事件/命令五文件交换层（目前只写了
+`notify.json` 通知文件）、五个正式页面的打磨、与 Operit 插件的联动。

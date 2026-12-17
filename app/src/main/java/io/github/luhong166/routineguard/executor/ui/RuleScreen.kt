@@ -62,13 +62,14 @@ import io.github.luhong166.routineguard.executor.rule.TickEngine
  * 现在先把"规则→判定→执行"这条链跑通，能验证才有意义继续做。
  */
 @Composable
-fun RuleScreen(app: Application, onBack: () -> Unit) {
+fun RuleScreen(app: Application, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val store = remember { RuleStore(app) }
 
     var rules by remember { mutableStateOf(store.loadRules() ?: RuleTable()) }
     var ledger by remember { mutableStateOf(TickEngine.peekLedger(app)) }
     var lastResult by remember { mutableStateOf<TickEngine.Round?>(TickEngine.lastRound) }
+    var settings by remember { mutableStateOf(store.loadSettings()) }
 
     // 已装应用清单：只在需要选应用时加载一次，不每次重组都扫包（那是几十毫秒的 IO）
     var apps by remember { mutableStateOf<List<AppCatalog.Entry>?>(null) }
@@ -97,8 +98,10 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                    Text("← 权限页")
+                if (onBack != null) {
+                    TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                        Text("← 权限页")
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
@@ -107,6 +110,15 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // ---- 测试单次应用锁定 ----
+            // 用户 2026-12-17 21:3x 要的：不止我们验功能，也让用户自己验这个 App 管不管用。
+            TestLockCard(app = app) {
+                ledger = TickEngine.peekLedger(app)
+                lastResult = TickEngine.lastRound
             }
 
             Spacer(Modifier.height(12.dp))
@@ -246,6 +258,7 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
                                     updatedAtMillis = System.currentTimeMillis()
                                 )
                                 store.saveRules(rules)
+                                TickEngine.recordRuleEdit(app, "新增单应用限时：${pickedLabel.ifBlank { pkg }}")
                                 pkg = ""; pickedLabel = ""; singleMin = ""; dailyMin = ""
                             }
                         ) { Text("加进去") }
@@ -315,12 +328,20 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
             }
 
+            // ---- 冻结白名单 ----
+            WhitelistCard(app = app, settings = settings) { new ->
+                settings = new.copy(updatedAtMillis = System.currentTimeMillis())
+                store.saveSettings(settings)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
             // ---- 分组共用额度 ----
             GroupRulesCard(
                 rules = rules,
                 apps = apps ?: emptyList(),
                 nameOf = nameOf,
-                onRulesChange = { new -> rules = new; store.saveRules(new) },
+                onRulesChange = { new -> rules = new; store.saveRules(new); TickEngine.recordRuleEdit(app, "修改分组规则") },
                 onNeedApps = { if (apps == null) apps = AppCatalog.load(app) }
             )
 
@@ -331,7 +352,7 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
                 rules = rules,
                 apps = apps ?: emptyList(),
                 nameOf = nameOf,
-                onRulesChange = { new -> rules = new; store.saveRules(new) },
+                onRulesChange = { new -> rules = new; store.saveRules(new); TickEngine.recordRuleEdit(app, "修改夜间门禁") },
                 onNeedApps = { if (apps == null) apps = AppCatalog.load(app) }
             )
 
@@ -340,7 +361,7 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
             // ---- 在场模式 ----
             PresenceCard(
                 rules = rules,
-                onRulesChange = { new -> rules = new; store.saveRules(new) }
+                onRulesChange = { new -> rules = new; store.saveRules(new); TickEngine.recordRuleEdit(app, "修改在场模式") }
             )
 
             Spacer(Modifier.height(12.dp))
@@ -382,6 +403,7 @@ fun RuleScreen(app: Application, onBack: () -> Unit) {
                                         updatedAtMillis = System.currentTimeMillis()
                                     )
                                     store.saveRules(rules)
+                                    TickEngine.recordRuleEdit(app, "删除单应用限时：${r.label}")
                                 }) { Text("删", color = GuardColors.blocked) }
                             }
                             if (i != rules.appLimits.lastIndex) {

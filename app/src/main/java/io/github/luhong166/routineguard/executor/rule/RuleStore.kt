@@ -1,6 +1,12 @@
 package io.github.luhong166.routineguard.executor.rule
 
 import android.content.Context
+import io.github.luhong166.routineguard.executor.data.DailyStats
+import io.github.luhong166.routineguard.executor.data.DailyStatsStore
+import io.github.luhong166.routineguard.executor.data.GuardEvent
+import io.github.luhong166.routineguard.executor.data.EventLogCodec
+import io.github.luhong166.routineguard.executor.data.Settings
+import io.github.luhong166.routineguard.executor.data.SettingsStore
 import java.io.File
 
 /**
@@ -70,6 +76,51 @@ class RuleStore(context: Context) {
 
     fun saveSuspension(state: SuspensionState) {
         atomicWrite(suspensionFile, suspensionJson.encodeToString(SuspensionState.serializer(), state))
+    }
+
+    // ---- 设置 ----
+
+    private val settingsFile = File(dir, "settings.json")
+
+    fun loadSettings(): Settings {
+        if (!settingsFile.exists()) return Settings()
+        val text = runCatching { settingsFile.readText(Charsets.UTF_8) }.getOrNull()
+            ?: return Settings()
+        return SettingsStore.decode(text) ?: Settings()
+    }
+
+    fun saveSettings(s: Settings) {
+        atomicWrite(settingsFile, SettingsStore.encode(s))
+    }
+
+    // ---- 今日战绩 ----
+
+    private val statsFile = File(dir, "stats.json")
+
+    fun loadStats(): DailyStats? {
+        if (!statsFile.exists()) return null
+        val text = runCatching { statsFile.readText(Charsets.UTF_8) }.getOrNull() ?: return null
+        return DailyStatsStore.decode(text)
+    }
+
+    fun saveStats(s: DailyStats) {
+        atomicWrite(statsFile, DailyStatsStore.encode(s))
+    }
+
+    // ---- 事件日志 ----
+
+    private val eventsFile = File(dir, "events.json")
+
+    fun loadEvents(): List<GuardEvent> {
+        if (!eventsFile.exists()) return emptyList()
+        val text = runCatching { eventsFile.readText(Charsets.UTF_8) }.getOrNull()
+            ?: return emptyList()
+        return EventLogCodec.decode(text) ?: emptyList()
+    }
+
+    fun appendEvent(e: GuardEvent) {
+        val next = EventLogCodec.append(loadEvents(), e)
+        atomicWrite(eventsFile, EventLogCodec.encode(next))
     }
 
     /**

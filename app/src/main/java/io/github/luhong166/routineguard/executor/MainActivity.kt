@@ -17,9 +17,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.luhong166.routineguard.executor.perm.PermissionCenter
 import io.github.luhong166.routineguard.executor.shizuku.ShizukuHelper
+import io.github.luhong166.routineguard.executor.ui.ConsoleScreen
+import io.github.luhong166.routineguard.executor.ui.GuardAppShell
 import io.github.luhong166.routineguard.executor.ui.GuardTheme
 import io.github.luhong166.routineguard.executor.ui.PermissionScreen
 import io.github.luhong166.routineguard.executor.ui.RuleScreen
+import io.github.luhong166.routineguard.executor.ui.SettingsScreen
 import io.github.luhong166.routineguard.executor.ui.ShieldScreen
 
 /**
@@ -67,24 +70,23 @@ class MainActivity : ComponentActivity() {
         ShizukuHelper.init(application)
 
         setContent {
-            var page by remember { mutableStateOf(0) }
+            // 首次进入（权限还没齐）走权限引导页；之后进主导航（规则 / 控制台 / 设置）
+            var showPermission by remember { mutableStateOf(true) }
             GuardTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    when (page) {
-                        0 -> PermissionScreen(
+                    if (showPermission) {
+                        PermissionScreen(
                             app = application,
                             resumeTick = resumeTick,
                             onPermissionClick = ::handlePermissionAction,
-                            onGoShield = { page = 1 },
-                            onGoRules = { page = 2 }
+                            onGoShield = { /* 冻结测试页已并入规则页 */ },
+                            onGoRules = { showPermission = false }
                         )
-                        1 -> ShieldScreen(
-                            app = application,
-                            onBack = { page = 0 }
-                        )
-                        else -> RuleScreen(
-                            app = application,
-                            onBack = { page = 0 }
+                    } else {
+                        io.github.luhong166.routineguard.executor.ui.GuardAppShell(
+                            rulesContent = { RuleScreen(app = application) },
+                            consoleContent = { ConsoleScreen(app = application, refreshTick = resumeTick) },
+                            settingsContent = { SettingsScreen(app = application) }
                         )
                     }
                 }

@@ -1,9 +1,14 @@
 package io.github.luhong166.routineguard.executor.rule
 
 import android.content.Context
+import io.github.luhong166.routineguard.executor.data.AiNotifier
+import io.github.luhong166.routineguard.executor.data.DailyStats
+import io.github.luhong166.routineguard.executor.data.FreezeGuard
+import io.github.luhong166.routineguard.executor.data.GuardEvent
 import io.github.luhong166.routineguard.executor.exec.ShieldExecutor
 import io.github.luhong166.routineguard.executor.sample.ForegroundSampler
 import io.github.luhong166.routineguard.executor.shizuku.ShizukuHelper
+import io.github.luhong166.routineguard.executor.shizuku.ShellExecutor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -44,7 +49,10 @@ object TickEngine {
         /** 本轮结束时刻 */
         val atMillis: Long,
         /** 本轮之后仍在封禁中的包快照，供界面直接显示，不必再读盘 */
-        val suspendedNow: List<SuspensionRecord>
+        val suspendedNow: List<SuspensionRecord>,
+
+        /** 本轮之后的今日战绩快照，供控制台直接显示 */
+        val stats: DailyStats
     )
 
     /** 一条解封记录。 */
@@ -76,6 +84,10 @@ object TickEngine {
         val rules = store.loadRules() ?: RuleTable()
         val oldLedger = store.loadLedger() ?: Ledger(day = today)
         var suspension = store.loadSuspension()
+        val settings = store.loadSettings()
+
+        // 今日战绩：跨日换新对象（与 Ledger 同样的做法，不逐键清零）
+        var stats = store.loadStats()?.takeIf { it.day == today } ?: DailyStats(day = today)
 
         // ---- 0. 解封（必须排在封禁之前，理由见类注释 ①）----
         if (suspension.items.isNotEmpty()) {
@@ -86,6 +98,32 @@ object TickEngine {
                 problem = (problem?.plus("；") ?: "") + "Shizuku 未授权，${suspension.items.size} 个封禁未能检查解封"
             } else {
                 for (rec in suspension.items.values.toList()) {
+                    // ---- 外部解锁检测 ----
+                    // 封禁记录还在，但系统里这个包其实已经不在暂停状态了——
+                    // 说明有人在 App 之外把它解了（设置里恢复、shell 手敲、重装等）。
+                    // 这不是我们要的解封，必须记下来：它是「管控被绕过」的证据，
+                    // 也是用户会问「我明明没解开怎么不锁了」的答案。
+                    val stillSuspended = runCatching { ShellExecutor.isSuspended(rec.pkg) }.getOrNull()
+                    if (stillSuspended == false) {
+                        suspension = suspension.minus(rec.pkg)
+                        stats = stats.copy(externalUnlocks = stats.externalUnlocks + 1)
+                        store.appendEvent(
+                            GuardEvent(
+                                at = now, kind = GuardEvent.Kind.EXTERNAL_UNLOCK, pkg = rec.pkg,
+                                text = "「${rec.ruleLabel}」封禁被外部解除（非本 App 操作）"
+                            )
+                        )
+                        AiNotifier.send(
+                            app, settings,
+                            AiNotifier.Notice(
+                                at = now, kind = AiNotifier.Kind.EXTERNAL_UNLOCK, pkg = rec.pkg,
+                                title = "封禁被外部解除",
+                                body = "${rec.pkg} 的「${rec.ruleLabel}」封禁被外部解除，不是本 App 解开的。"
+                            )
+                        )
+                        continue
+                    }
+
                     val verdict = runCatching {
                         SuspensionMath.shouldRelease(rec, rules, oldLedger, today, now)
                     }.getOrElse {
@@ -108,6 +146,12 @@ object TickEngine {
                             if (ok) {
                                 suspension = suspension.minus(rec.pkg)
                                 released += ReleaseLog(rec.pkg, verdict.reason)
+                                store.appendEvent(
+                                    GuardEvent(
+                                        at = now, kind = GuardEvent.Kind.RELEASE, pkg = rec.pkg,
+                                        text = "已解封：${verdict.reason}"
+                                    )
+                                )
                             } else {
                                 problem = (problem?.plus("；") ?: "") + "解封失败：${rec.pkg}"
                             }
@@ -150,14 +194,26 @@ object TickEngine {
         // ---- 4. 封禁 ----
         var executed = false
         if (decision is Decision.Block) {
-            // 已经封着的不必重复封。重复 pm suspend 虽然幂等，但会白刷一条执行记录，
-            // 而且记录里看不出「这是第一次封还是第四十次」。
-            if (suspension.has(decision.packageName)) {
+            // 白名单 / 系统应用 / 自己：一律不封。
+            // 用户 2026-12-17 21:3x 点名要的四个（Shizuku 两个包、Operit1、Operit2）
+            // 是强制白名单；系统应用是判定层直接豁免（界面上不显示，但照样生效）。
+            if (FreezeGuard.isExempt(app, decision.packageName, settings)) {
+                // 不封，也不记「失败」——这不是出错，是本来就不该封。
+                // 但仍然把判定结果放在 Round 里，让界面能显示「命中了规则但被白名单放过」。
+            } else if (suspension.has(decision.packageName)) {
+                // 已经封着的不必重复封。重复 pm suspend 虽然幂等，但会白刷一条执行记录，
+                // 而且记录里看不出「这是第一次封还是第四十次」。
                 executed = false
             } else if (ShizukuHelper.state() != ShizukuHelper.State.GRANTED) {
                 // Shizuku 没授权时不执行，但把原因记下来——
                 // 否则用户只会看到"它说要封却没封"，查不出为什么。
                 problem = (problem?.plus("；") ?: "") + "Shizuku 未授权，跳过执行"
+                store.appendEvent(
+                    GuardEvent(
+                        at = now, kind = GuardEvent.Kind.FAIL, pkg = decision.packageName,
+                        text = "Shizuku 未授权，${decision.ruleLabel} 未能封禁"
+                    )
+                )
             } else {
                 val ok = runShell { ShieldExecutor.suspend(decision.packageName, it) }
                 executed = ok
@@ -187,8 +243,51 @@ object TickEngine {
                             reason = decision.reason
                         )
                     )
+
+                    // ---- 战绩计数 ----
+                    // 冷静期（单次上限）与额度类分开计：用户要看的是「今天被拦了几次」，
+                    // 但分开能看出是「一用就超」还是「用到没量了」。
+                    stats = if (decision.kind == BlockKind.SINGLE) {
+                        stats.copy(
+                            cooldownBlocks = stats.cooldownBlocks + 1,
+                            blockedPackages = stats.blockedPackages + decision.packageName
+                        )
+                    } else {
+                        stats.copy(
+                            quotaBlocks = stats.quotaBlocks + 1,
+                            blockedPackages = stats.blockedPackages + decision.packageName
+                        )
+                    }
+
+                    store.appendEvent(
+                        GuardEvent(
+                            at = now, kind = GuardEvent.Kind.BLOCK, pkg = decision.packageName,
+                            text = "${decision.ruleLabel}：${decision.reason}"
+                        )
+                    )
+
+                    // ---- AI 通知（超额 / 冷静期拦截，不给开关）----
+                    // 用户 2026-12-17 21:3x 明确：这两类不给设置入口，
+                    // 设了管理员就该发；测试模式（未设管理员）由 AiNotifier 自己拦。
+                    AiNotifier.send(
+                        app, settings,
+                        AiNotifier.Notice(
+                            at = now,
+                            kind = if (decision.kind == BlockKind.SINGLE) AiNotifier.Kind.COOLDOWN_BLOCK
+                            else AiNotifier.Kind.QUOTA_EXCEEDED,
+                            pkg = decision.packageName,
+                            title = decision.ruleLabel,
+                            body = decision.reason
+                        )
+                    )
                 } else {
                     problem = (problem?.plus("；") ?: "") + "封禁未成功：${decision.packageName}"
+                    store.appendEvent(
+                        GuardEvent(
+                            at = now, kind = GuardEvent.Kind.FAIL, pkg = decision.packageName,
+                            text = "封禁未成功：${decision.ruleLabel}"
+                        )
+                    )
                 }
             }
         }
@@ -201,6 +300,9 @@ object TickEngine {
         runCatching { store.saveSuspension(suspension) }.onFailure {
             problem = (problem?.plus("；") ?: "") + "封禁状态落盘失败：${it.message}"
         }
+        runCatching { store.saveStats(stats) }.onFailure {
+            problem = (problem?.plus("；") ?: "") + "战绩落盘失败：${it.message}"
+        }
 
         val round = Round(
             foreground = sample.packageName,
@@ -210,7 +312,8 @@ object TickEngine {
             released = released,
             problem = problem,
             atMillis = now,
-            suspendedNow = suspension.items.values.toList()
+            suspendedNow = suspension.items.values.toList(),
+            stats = stats
         )
         lastRound = round
         round
@@ -244,6 +347,66 @@ object TickEngine {
     /** 给界面用：当前仍在封禁中的包。 */
     fun peekSuspension(context: Context): SuspensionState =
         RuleStore(context.applicationContext).loadSuspension()
+
+    /** 给界面用：今日战绩。跨日返回空战绩，不写盘。 */
+    fun peekStats(context: Context): DailyStats {
+        val today = dayFormat.format(Date())
+        return RuleStore(context.applicationContext).loadStats()?.takeIf { it.day == today }
+            ?: DailyStats(day = today)
+    }
+
+    /**
+     * 记一次「App 内修改规则」。
+     *
+     * 为什么要单独记：用户要看「今天在 App 里改了几次」——改得多说明规则设得不顺手，
+     * 或者说明他在跟自己讨价还价。这个数字本身就是一条有用的信息。
+     * 由所有改规则的入口调它（规则页、设置页）。
+     */
+    fun recordRuleEdit(context: Context, what: String) {
+        val app = context.applicationContext
+        val store = RuleStore(app)
+        val today = dayFormat.format(Date())
+        val stats = store.loadStats()?.takeIf { it.day == today } ?: DailyStats(day = today)
+        store.saveStats(stats.copy(ruleEdits = stats.ruleEdits + 1))
+        store.appendEvent(
+            GuardEvent(at = System.currentTimeMillis(), kind = GuardEvent.Kind.RULE_EDIT, text = what)
+        )
+    }
+
+    /**
+     * 测试锁定：立刻封一个包，并登记为「冷静期」封禁，10 秒后自动解。
+     *
+     * 与 [forceRelease] 一样是**直通通道**，但它走的是同一套 [ShieldExecutor.suspend]，
+     * 只是跳过了「等下一分钟」这一段——测试要的是点了立刻见效。
+     * 之所以还要登记进 suspension：这样它会被正常的解封循环接管，10 秒后自动解，
+     * 不会留一个「封了没人管」的包。
+     */
+    fun forceTestLock(context: Context, pkg: String, ruleId: String): Boolean = synchronized(lock) {
+        val app = context.applicationContext
+        val store = RuleStore(app)
+        if (ShizukuHelper.state() != ShizukuHelper.State.GRANTED) return false
+        if (store.loadSuspension().has(pkg)) return true
+
+        val ok = runShell { ShieldExecutor.suspend(pkg, it) }
+        if (!ok) return false
+
+        val now = System.currentTimeMillis()
+        val state = store.loadSuspension().plus(
+            SuspensionRecord(
+                pkg = pkg,
+                ruleId = ruleId,
+                ruleLabel = "测试锁定",
+                kind = BlockKind.SINGLE,
+                sinceMillis = now,
+                // 10 秒后即可解：测试要能马上看到「自动解」这一步，
+                // 不能等 5 分钟冷却（那是正式规则的最小冷却）。
+                earliestReleaseMillis = now + 10_000L,
+                reason = "测试单次锁定"
+            )
+        )
+        store.saveSuspension(state)
+        true
+    }
 
     /**
      * 用户手动强制解封一个包。

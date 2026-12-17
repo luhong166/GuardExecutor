@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.luhong166.routineguard.executor"
         minSdk = 29          // Android 10 起，UsageStats/前台服务相关 API 都齐
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.3.2"
+        versionCode = 13
+        versionName = "0.4.0"
     }
 
     buildTypes {
@@ -35,6 +35,8 @@ android {
 
     buildFeatures {
         compose = true
+        // 关于页要显示版本号，读 BuildConfig.VERSION_NAME
+        buildConfig = true
     }
 
     packaging {

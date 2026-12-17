@@ -111,6 +111,9 @@ class TickService : Service() {
             return
         }
 
+        // 日报搭在 tick 上：到了设定时间且今天没发过就发。失败不影响 tick。
+        runCatching { io.github.luhong166.routineguard.executor.data.ReportScheduler.maybeSend(this) }
+
         val text = describe(round)
         updateNotification(text)
     }
