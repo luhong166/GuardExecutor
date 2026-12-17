@@ -1,10 +1,12 @@
 # 管控执行器 App
 
-`com.operit.routineguard.executor` —— 配套 Operit 插件 **作息与限时管控**（`com.operit.routine_guard`）的 Android 执行器。
+`com.operit.routineguard.executor` —— 配套 Operit 2 插件 **作息与限时管控**（`com.operit.routine_guard`）的 Android 执行器。
 
 ## 这是什么
 
-Operit 插件在钩子上下文里拿不到 shell 身份，执行不了 `pm suspend`（实测 7 条通道全挂）。所以真正「封印」应用这件事必须由一个独立 App 来做：它跑前台服务、每分钟 tick、采样前台应用、按规则判定，然后用 Shizuku 执行 `pm suspend`。
+**Operit 2 目前插件在钩子上下文里拿不到 shell 身份**，执行不了 `pm suspend`（实测 7 条通道全挂）——这是当前的限制，不是设计上的定论，将来宿主若放开这条通道，这一层可以退下来。
+
+所以真正「封印」应用这件事眼下必须由一个独立 App 来做：它跑前台服务、每分钟 tick、采样前台应用、按规则判定，然后用 Shizuku 执行 `pm suspend`。
 
 插件退化为**面板**（GUI + 给 AI 用的工具），单一事实来源在 App。
 
@@ -68,4 +70,6 @@ apksigner verify --print-certs GuardExecutor-x.y.z.apk
 
 ## 状态
 
-骨架阶段：工程可编译、前台服务与开机自启已就位，规则引擎、UsageStats 采样、Shizuku 执行尚未实现。
+第一版地基已通：Shizuku 状态与授权、按 shell 身份执行命令（`newProcess` 反射）、冻结/解冻单个应用、执行记录（最近 50 条）。首页是测试页，手动填包名即可验证「真能封住一个应用」。
+
+尚未实现：UsageStats 前台采样、规则引擎、计时、`/sdcard/OperitGuard/` 五文件读写与验签、命令通道、五个正式页面。
