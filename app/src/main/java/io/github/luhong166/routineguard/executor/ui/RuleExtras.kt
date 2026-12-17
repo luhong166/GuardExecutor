@@ -173,16 +173,32 @@ fun TestLockCard(
             }
 
             Spacer(Modifier.height(8.dp))
-            Button(
-                enabled = target != null,
-                onClick = {
-                    val entry = target ?: return@Button
-                    val ok = runTestLock(app, store, entry.packageName)
-                    message = if (ok) "已封住「${entry.label}」，10 秒后自动解。"
-                    else "封禁没成功——看看权限页的 Shizuku 授权是不是没给。"
-                    onDone()
-                }
-            ) { Text("封住它试试") }
+            // 「封住它试试」与「解除」并排：用户 2026-12-17 22:1x 要求解除放旁边，
+            // 不要放最下面。理由也成立——测完想立刻解，得在同一处找得到，
+            // 不能让人往下翻一大段去控制台的封禁名单里点。
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = target != null,
+                    onClick = {
+                        val entry = target ?: return@Button
+                        val ok = runTestLock(app, store, entry.packageName)
+                        message = if (ok) "已封住「${entry.label}」，10 秒后自动解。"
+                        else "封禁没成功——看看权限页的 Shizuku 授权是不是没给。"
+                        onDone()
+                    }
+                ) { Text("封住它试试") }
+
+                OutlinedButton(
+                    enabled = target != null,
+                    onClick = {
+                        val entry = target ?: return@OutlinedButton
+                        val ok = TickEngine.forceRelease(context, entry.packageName)
+                        message = if (ok) "已解开「${entry.label}」。"
+                        else "没解开——可能是它本来就没被封，或 Shizuku 授权没给。"
+                        onDone()
+                    }
+                ) { Text("解除") }
+            }
 
             message?.let {
                 Spacer(Modifier.height(8.dp))

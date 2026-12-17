@@ -43,7 +43,21 @@ import io.github.luhong166.routineguard.executor.rule.TickEngine
  */
 class TickService : Service() {
 
-    private val handler = Handler(Looper.getMainLooper())
+    /**
+     * 后台线程 + 它的 Handler。
+     *
+     * 【为什么不能用主线程 Looper——0.4.1 发现的死锁】
+     * `TickEngine.tick` 里执行封禁时调 `runShell`，它是 `CountDownLatch.await(15s)` 阻塞等待；
+     * 而 `ShieldExecutor` 的回调是 `main.post { ... }`（见 ShieldExecutor.post）。
+     * 如果 tick 跑在主线程，主线程被 await 卡住 → 那个 post 永远轮不到 →
+     * latch 永远不 countDown → 白等 15 秒超时，`executed` 永远是 false，
+     * 而且主线程被卡 15 秒可能 ANR。
+     * 把循环挪到独立 HandlerThread 上，主线程空着，回调就能回来。
+     */
+    private val workerThread = android.os.HandlerThread("guard-tick").apply {
+        start()
+    }
+    private val handler = Handler(workerThread.looper)
     private var looping = false
 
     /** 内部循环体。跑一轮，然后排 60 秒后再跑。 */
@@ -81,8 +95,11 @@ class TickService : Service() {
         // 这一步都必须做，否则服务会被系统当成后台服务清掉。
         updateNotification("正在运行…")
 
-        // 立刻跑一轮，点了就有反馈，不必等满一分钟
-        runRound()
+        // 立刻跑一轮，点了就有反馈，不必等满一分钟。
+        // 注意：**必须 post 到 worker 线程**，不能在 onStartCommand 里直接调——
+        // onStartCommand 跑在主线程，而 runRound 里的 runShell 会阻塞等待
+        // ShieldExecutor 的主线程回调，直接调就是死锁（见 handler 注释）。
+        handler.post { runRound() }
 
         if (!looping) {
             looping = true
@@ -104,6 +121,7 @@ class TickService : Service() {
     override fun onDestroy() {
         looping = false
         handler.removeCallbacks(loop)
+        workerThread.quitSafely()
         cancelNext()
         super.onDestroy()
     }
@@ -128,13 +146,19 @@ class TickService : Service() {
 
     /** 把一轮结果说成人话。通知栏空间小，最多两行。 */
     private fun describe(round: TickEngine.Round): String {
+        // 每行末尾带上本轮的采样时刻 HH:mm:ss。
+        // 为什么要带：用户要判断「内核到底有没有在每分钟跑」，光看文字内容看不出来
+        // （内容可能一模一样）。带上时刻，一眼就知道它动没动。
+        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+            .format(java.util.Date(round.atMillis))
+
         // 解封优先播报：用户刚被封过、现在解了，这条比「正常」更有信息量。
         if (round.released.isNotEmpty() && round.problem == null && round.decision is Decision.Allow) {
             val names = round.released.joinToString("、") { it.pkg.substringAfterLast('.') }
-            return "已解封 $names · ${round.released.first().reason}"
+            return "已解封 $names · ${round.released.first().reason} · $stamp"
         }
 
-        round.problem?.let { return "⚠ $it" }
+        round.problem?.let { return "⚠ $it · $stamp" }
 
         val fg = round.foreground?.let { pkg ->
             // 通知里不查应用名——每分钟查一次太浪费；等正式页面做好再补
@@ -144,9 +168,9 @@ class TickService : Service() {
         return when (val d = round.decision) {
             is Decision.Block -> {
                 val done = if (round.executed) "已封禁" else "已封禁（此前）"
-                "$done · ${d.ruleLabel} · $fg"
+                "$done · ${d.ruleLabel} · $fg · $stamp"
             }
-            is Decision.Allow -> d.reason ?: "正常 · $fg"
+            is Decision.Allow -> (d.reason ?: "正常 · $fg") + " · $stamp"
         }
     }
 

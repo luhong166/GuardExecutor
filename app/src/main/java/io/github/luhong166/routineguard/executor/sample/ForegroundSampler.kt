@@ -35,49 +35,66 @@ object ForegroundSampler {
 
     enum class Source { EVENTS, STATS, NONE }
 
+    /** 最近窗口：绝大多数情况下够用，快。 */
+    private const val RECENT_WINDOW = 10 * 60 * 1000L
+
+    /** 全窗口：用户在一个应用里待久了，最近窗口里没有 RESUMED 时用它。 */
+    private const val FULL_WINDOW = 24 * 60 * 60 * 1000L
+
     /**
      * 取当前前台应用。
      *
-     * 时间窗取「最近 90 秒」而不是只看最后一瞬：切换到桌面、切回、通知栏下拉这些动作
-     * 都会产生短暂的空窗，窗口太窄会取不到。90 秒足够覆盖，又不至于把上一轮的事捞进来。
+     * 【窗口为什么要开得很大——0.4.1 实测踩过的坑】
+     * 原来窗口是「最近 90 秒」。但 `ACTIVITY_RESUMED` 只在**切换那一刻**产生一条，
+     * 用户在一个应用里停留超过 90 秒之后，窗口内就**没有任何 RESUMED 事件**了。
+     * 这时逻辑会回退到统计快照，而统计快照的 `lastTimeUsed` 语义不可靠
+     * （有的 ROM 不更新它），于是取到的是很久以前的一条——表现就是
+     * 「不管前台是哪个，通知栏始终显示管控执行器自己」。
+     *
+     * 所以窗口开到 24 小时：只在 RESUMED 里找最后一条，它天然就是「此刻在前台的那个」。
+     * 24 小时是够的——超过 24 小时没切过应用不现实；真那样也还能落到 STATS 兜底。
      *
      * @param context 任意 Context，内部取 ApplicationContext，不持有引用
      */
-    fun sample(context: Context, windowMillis: Long = 90_000L): Sample {
+    fun sample(context: Context, windowMillis: Long = RECENT_WINDOW): Sample {
         val app = context.applicationContext
         val usm = app.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
             ?: return Sample(null, Source.NONE, null, SystemClock.elapsedRealtime())
 
         val now = System.currentTimeMillis()
 
-        // ---- 主路径：事件流 ----
+        // ---- 主路径：事件流（两级窗口）----
+        // 先看最近 10 分钟（绝大多数情况一条事件就够，快）；
+        // 没有 RESUMED 就扩到 24 小时（用户在一个应用里待了很久时就是这个情形）。
+        // 两级而不是直接 24 小时：24 小时的 queryEvents 可能几万条，每分钟跑一次太浪费。
         runCatching {
-            val events = usm.queryEvents(now - windowMillis, now)
-            val e = UsageEvents.Event()
-            var lastResumedPkg: String? = null
-            var lastResumedAt: Long? = null
-            var lastAnyPkg: String? = null
+            for (window in listOf(windowMillis, FULL_WINDOW)) {
+                val events = usm.queryEvents(now - window, now)
+                val e = UsageEvents.Event()
+                var lastResumedPkg: String? = null
+                var lastResumedAt: Long? = null
 
-            while (events.hasNextEvent()) {
-                events.getNextEvent(e)
-                // RESUMED = 该 Activity 成为前台；MOVE_TO_FOREGROUND 是旧常量，一并认
-                when (e.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED,
-                    @Suppress("DEPRECATION") UsageEvents.Event.MOVE_TO_FOREGROUND -> {
-                        lastResumedPkg = e.packageName
-                        lastResumedAt = e.timeStamp
-                        lastAnyPkg = e.packageName
-                    }
-                    UsageEvents.Event.ACTIVITY_PAUSED,
-                    @Suppress("DEPRECATION") UsageEvents.Event.MOVE_TO_BACKGROUND -> {
-                        // 只记录，不用它清 lastResumed：切到桌面时上一个 App 会 PAUSED，
-                        // 但桌面自己也有一条 RESUMED，顺序上桌面在后，故以最后一条 RESUMED 为准
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(e)
+                    // RESUMED = 该 Activity 成为前台；MOVE_TO_FOREGROUND 是旧常量，一并认
+                    when (e.eventType) {
+                        UsageEvents.Event.ACTIVITY_RESUMED,
+                        @Suppress("DEPRECATION") UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                            lastResumedPkg = e.packageName
+                            lastResumedAt = e.timeStamp
+                        }
+                        UsageEvents.Event.ACTIVITY_PAUSED,
+                        @Suppress("DEPRECATION") UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                            // 只记录，不用它清 lastResumed：切到桌面时上一个 App 会 PAUSED，
+                            // 但桌面自己也有一条 RESUMED，顺序上桌面在后，故以最后一条 RESUMED 为准
+                        }
                     }
                 }
-            }
 
-            if (lastResumedPkg != null) {
-                return Sample(lastResumedPkg, Source.EVENTS, lastResumedAt, SystemClock.elapsedRealtime())
+                if (lastResumedPkg != null) {
+                    return Sample(lastResumedPkg, Source.EVENTS, lastResumedAt, SystemClock.elapsedRealtime())
+                }
+                if (window == FULL_WINDOW) break   // 已经试到最大窗，别再重复
             }
             // 事件流一条都没有，落到统计快照
         }

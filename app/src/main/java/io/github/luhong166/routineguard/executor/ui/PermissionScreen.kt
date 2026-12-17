@@ -67,7 +67,18 @@ fun PermissionScreen(
     onGoShield: () -> Unit,
     onGoRules: () -> Unit = {},
     /** 是否显示底部那两个按钮。首次引导时显示（启动内核），从设置进来时不显示。 */
-    showActions: Boolean = true
+    showActions: Boolean = true,
+    /**
+     * 嵌入模式：不自己套 Box/verticalScroll，直接吐内容列。
+     *
+     * 为什么需要：从「设置 → 权限」进来时，外层 SettingsScreen 已经是一个
+     * `Column + verticalScroll`。如果这里再来一层 `verticalScroll`，
+     * 就成了同方向滚动嵌套——Compose 会直接抛
+     * `IllegalStateException: Vertically scrollable component was measured with
+     * an infinity maximum height constraints`，表现为**点进权限页就闪退**（0.4.1 实测）。
+     * 嵌入时外层管滚动，这里只管吐内容。
+     */
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     // 每次进页面重算，不缓存：这台荣耀会自己回收通知权限（实测过），缓存会骗人
@@ -87,6 +98,27 @@ fun PermissionScreen(
     LaunchedEffect(resumeTick) { items = PermissionCenter.snapshot(app) }
 
     // 外层负责留出系统栏的高度；背景色由 Surface 铺满
+    if (embedded) {
+        // 嵌入模式：外层已有滚动容器，这里只吐内容列，不再套 Box / verticalScroll。
+        // 套了就是同方向滚动嵌套 → 直接闪退（0.4.1 实测）。
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+        ) {
+            PermissionBody(
+                app = app,
+                items = items,
+                onPermissionClick = onPermissionClick,
+                onRefresh = { items = PermissionCenter.snapshot(app); tick++ },
+                showActions = showActions,
+                onGoRules = onGoRules,
+                onGoShield = onGoShield
+            )
+        }
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -101,89 +133,109 @@ fun PermissionScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
         ) {
-            Spacer(Modifier.height(16.dp))
+            PermissionBody(
+                app = app,
+                items = items,
+                onPermissionClick = onPermissionClick,
+                onRefresh = { items = PermissionCenter.snapshot(app); tick++ },
+                showActions = showActions,
+                onGoRules = onGoRules,
+                onGoShield = onGoShield
+            )
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
 
-            // 标题行：左标题，右纯图标刷新
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "权限",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = {
-                    items = PermissionCenter.snapshot(app)
-                    tick++
-                }) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = "刷新权限状态",
-                        tint = MaterialTheme.colorScheme.primary
+/**
+ * 权限页的正文（不含外层容器）。两种模式共用同一份，避免抄两遍。
+ */
+@Composable
+private fun PermissionBody(
+    app: Application,
+    items: List<PermissionCenter.Item>,
+    onPermissionClick: (PermissionCenter.Action) -> Unit,
+    onRefresh: () -> Unit,
+    showActions: Boolean,
+    onGoRules: () -> Unit,
+    onGoShield: () -> Unit
+) {
+    Spacer(Modifier.height(16.dp))
+
+    // 标题行：左标题，右纯图标刷新
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "权限",
+            fontSize = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onRefresh) {
+            Icon(
+                imageVector = Icons.Filled.Refresh,
+                contentDescription = "刷新权限状态",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+
+    Spacer(Modifier.height(10.dp))
+
+    // 五项合成一个卡片，内部用分隔线
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            items.forEachIndexed { index, item ->
+                PermissionRow(item, onPermissionClick)
+                if (index != items.lastIndex) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        thickness = 1.dp,
+                        modifier = Modifier.padding(horizontal = 20.dp)
                     )
                 }
             }
-
-            Spacer(Modifier.height(10.dp))
-
-            // 五项合成一个卡片，内部用分隔线
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    items.forEachIndexed { index, item ->
-                        PermissionRow(item, onPermissionClick)
-                        if (index != items.lastIndex) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                thickness = 1.dp,
-                                modifier = Modifier.padding(horizontal = 20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            SampleProbeCard(app)
-
-            Spacer(Modifier.height(14.dp))
-
-            if (showActions) {
-                // 主按钮：启动内核并进入规则页。启动内核是这之后所有功能的前提，
-                // 放在这个位置是因为用户补完权限后，下一步就是让它跑起来。
-                Button(
-                    onClick = {
-                        io.github.luhong166.routineguard.executor.TickService.start(app)
-                        onGoRules()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    enabled = items.none { it.id == "shizuku" && it.status != PermissionCenter.Status.GRANTED }
-                ) { Text("启动内核并去规则页", fontSize = 15.sp) }
-
-                Spacer(Modifier.height(8.dp))
-
-                // 次按钮：冻结测试页，只做单点验证，不是主线
-                OutlinedButton(
-                    onClick = onGoShield,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("冻结测试页", fontSize = 14.sp) }
-            }
-
-            Spacer(Modifier.height(24.dp))
         }
+    }
+
+    Spacer(Modifier.height(14.dp))
+
+    SampleProbeCard(app)
+
+    Spacer(Modifier.height(14.dp))
+
+    if (showActions) {
+        // 主按钮：启动内核并进入规则页。启动内核是这之后所有功能的前提，
+        // 放在这个位置是因为用户补完权限后，下一步就是让它跑起来。
+        Button(
+            onClick = {
+                io.github.luhong166.routineguard.executor.TickService.start(app)
+                onGoRules()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            enabled = items.none { it.id == "shizuku" && it.status != PermissionCenter.Status.GRANTED }
+        ) { Text("启动内核并去规则页", fontSize = 15.sp) }
+
+        Spacer(Modifier.height(8.dp))
+
+        // 次按钮：冻结测试页，只做单点验证，不是主线
+        OutlinedButton(
+            onClick = onGoShield,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) { Text("冻结测试页", fontSize = 14.sp) }
     }
 }
 

@@ -100,7 +100,8 @@ fun SettingsScreen(
                         onPermissionClick = onPermissionClick,
                         onGoShield = { },
                         onGoRules = { route = SettingsRoute.Root },
-                        showActions = false
+                        showActions = false,
+                        embedded = true
                     )
                 }
 
