@@ -52,15 +52,22 @@ class TickService : Service() {
             if (!looping) return
             runRound()
             // 固定间隔排下一次：不用「跑完再等 60 秒」，否则每轮的执行耗时会累积成漂移。
-            // 以服务启动时刻为锚点算下一次的绝对时间，让长期平均间隔稳定在 60 秒。
-            val now = SystemClock.elapsedRealtime()
+            // 以锚点为基准算下一次的绝对时刻，让长期平均间隔稳定在 60 秒。
+            //
+            // 【踩过的坑】这里的时间基准必须是 uptimeMillis，不是 elapsedRealtime。
+            // `Handler.postAtTime` 的第三个参数就是 uptimeMillis 基准；elapsedRealtime
+            // 把设备休眠的时间也算进去了，比 uptimeMillis 大（差值就是累计休眠时长）。
+            // 拿 elapsedRealtime 的数当 uptimeMillis 传进去，等于要求「等手机睡过的那
+            // 几小时之后再来」——循环就再也不会按点跑。第一版就是这么写的，
+            // 结果 tick 只在用户点开 App 时跑一次，采样永远采到管控执行器自己。
+            val now = SystemClock.uptimeMillis()
             val next = lastAnchor + INTERVAL_MILLIS
             lastAnchor = if (next > now) next else now + INTERVAL_MILLIS
             handler.postAtTime(this, lastAnchor)
         }
     }
 
-    /** 循环的锚点（`elapsedRealtime` 毫秒）。用于把长期间隔钉在 60 秒。 */
+    /** 循环的锚点（`uptimeMillis` 毫秒，与 postAtTime 同基准）。 */
     private var lastAnchor = 0L
 
     override fun onCreate() {
@@ -79,7 +86,8 @@ class TickService : Service() {
 
         if (!looping) {
             looping = true
-            lastAnchor = SystemClock.elapsedRealtime() + INTERVAL_MILLIS
+            // 锚点同样用 uptimeMillis（与 postAtTime 同基准，见 loop 里的说明）
+            lastAnchor = SystemClock.uptimeMillis() + INTERVAL_MILLIS
             handler.postAtTime(loop, lastAnchor)
         }
 

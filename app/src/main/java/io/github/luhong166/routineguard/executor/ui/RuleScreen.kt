@@ -385,7 +385,19 @@ fun RuleScreen(app: Application, onBack: (() -> Unit)? = null) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(r.label.ifBlank { r.packages.firstOrNull() ?: "—" }, fontSize = 14.sp)
+                                    // 应用名 + 包名一起显示：应用名给人看，包名给排障与核对用。
+                                    // 用户 2026-12-17 21:5x 明确要求「都同时写上包名和应用名」。
+                                    val pkgs = r.packages.toList()
+                                    Text(
+                                        pkgs.joinToString("、") { AppCatalog.labelOf(context, it) }
+                                            .ifBlank { "—" },
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        pkgs.joinToString("、"),
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     Text(
                                         buildString {
                                             append("单次 ")

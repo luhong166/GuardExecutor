@@ -61,6 +61,14 @@ class MainActivity : ComponentActivity() {
         resumeTick++
     }
 
+    /** 首次引导是否已完成。存在 SharedPreferences，一次写完永不再看。 */
+    private fun hasOnboarded(): Boolean =
+        getSharedPreferences("guard", MODE_PRIVATE).getBoolean("onboarded", false)
+
+    private fun markOnboarded() {
+        getSharedPreferences("guard", MODE_PRIVATE).edit().putBoolean("onboarded", true).apply()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -69,9 +77,25 @@ class MainActivity : ComponentActivity() {
         // init 是幂等的，不弹任何框，纯粹挂监听。
         ShizukuHelper.init(application)
 
+        // 已经完成过首次引导的话，进主界面时顺手把内核拉起来。
+        // 为什么必须做：内核只在「权限页 → 启动内核并去规则页」那一下被启动过。
+        // 一旦首次引导走完、之后每次打开直接进主界面，就再也没有地方启动它了——
+        // 用户看到的现象就是「统计里全是管控执行器自己、限时怎么都不触发」：
+        // 因为 tick 只在 App 被打开时跑了一次（onStartCommand），之后循环没起来。
+        // 这里补一刀：只要内核该在跑（引导已完成），进主界面就拉起来。
+        // 服务是 START_STICKY + 幂等启动，重复调用不会叠出第二个循环（onStartCommand
+        // 里 `if (!looping)` 挡住）。
+        if (hasOnboarded()) {
+            runCatching {
+                TickService.start(applicationContext)
+            }
+        }
+
         setContent {
-            // 首次进入（权限还没齐）走权限引导页；之后进主导航（规则 / 控制台 / 设置）
-            var showPermission by remember { mutableStateOf(true) }
+            // 首次启动（装好后第一次打开）走权限引导页；之后每次打开直接进主导航。
+            // 用户 2026-12-17 21:5x：「只有第一次打开时一打开就出现权限设置，后来就不出现，直接进入了」。
+            // 之后想再看权限，去 设置 → 权限（位于第二个）。
+            var showPermission by remember { mutableStateOf(!hasOnboarded()) }
             GuardTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     if (showPermission) {
@@ -80,13 +104,22 @@ class MainActivity : ComponentActivity() {
                             resumeTick = resumeTick,
                             onPermissionClick = ::handlePermissionAction,
                             onGoShield = { /* 冻结测试页已并入规则页 */ },
-                            onGoRules = { showPermission = false }
+                            onGoRules = {
+                                markOnboarded()
+                                showPermission = false
+                            }
                         )
                     } else {
                         io.github.luhong166.routineguard.executor.ui.GuardAppShell(
                             rulesContent = { RuleScreen(app = application) },
                             consoleContent = { ConsoleScreen(app = application, refreshTick = resumeTick) },
-                            settingsContent = { SettingsScreen(app = application) }
+                            settingsContent = {
+                                SettingsScreen(
+                                    app = application,
+                                    resumeTick = resumeTick,
+                                    onPermissionClick = ::handlePermissionAction
+                                )
+                            }
                         )
                     }
                 }

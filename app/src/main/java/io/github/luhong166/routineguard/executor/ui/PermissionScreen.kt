@@ -65,7 +65,9 @@ fun PermissionScreen(
     resumeTick: Int,
     onPermissionClick: (PermissionCenter.Action) -> Unit,
     onGoShield: () -> Unit,
-    onGoRules: () -> Unit = {}
+    onGoRules: () -> Unit = {},
+    /** 是否显示底部那两个按钮。首次引导时显示（启动内核），从设置进来时不显示。 */
+    showActions: Boolean = true
 ) {
     val context = LocalContext.current
     // 每次进页面重算，不缓存：这台荣耀会自己回收通知权限（实测过），缓存会骗人
@@ -153,30 +155,32 @@ fun PermissionScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            // 主按钮：启动内核并进入规则页。启动内核是这之后所有功能的前提，
-            // 放在这个位置是因为用户补完权限后，下一步就是让它跑起来。
-            Button(
-                onClick = {
-                    io.github.luhong166.routineguard.executor.TickService.start(app)
-                    onGoRules()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(12.dp),
-                enabled = items.none { it.id == "shizuku" && it.status != PermissionCenter.Status.GRANTED }
-            ) { Text("启动内核并去规则页", fontSize = 15.sp) }
+            if (showActions) {
+                // 主按钮：启动内核并进入规则页。启动内核是这之后所有功能的前提，
+                // 放在这个位置是因为用户补完权限后，下一步就是让它跑起来。
+                Button(
+                    onClick = {
+                        io.github.luhong166.routineguard.executor.TickService.start(app)
+                        onGoRules()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = items.none { it.id == "shizuku" && it.status != PermissionCenter.Status.GRANTED }
+                ) { Text("启动内核并去规则页", fontSize = 15.sp) }
 
-            Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(8.dp))
 
-            // 次按钮：冻结测试页，只做单点验证，不是主线
-            OutlinedButton(
-                onClick = onGoShield,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("冻结测试页", fontSize = 14.sp) }
+                // 次按钮：冻结测试页，只做单点验证，不是主线
+                OutlinedButton(
+                    onClick = onGoShield,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("冻结测试页", fontSize = 14.sp) }
+            }
 
             Spacer(Modifier.height(24.dp))
         }

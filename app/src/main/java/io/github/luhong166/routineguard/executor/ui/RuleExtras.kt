@@ -72,6 +72,8 @@ fun WhitelistCard(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(f.label, fontSize = 14.sp)
+                        // 应用名与包名都写（用户 2026-12-17 21:5x 要求）
+                        Text(f.packageName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(f.why, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text("强制", fontSize = 11.sp, color = GuardColors.granted)
@@ -88,7 +90,10 @@ fun WhitelistCard(
                         Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(pkg.substringAfterLast('.'), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text(AppCatalog.labelOf(app, pkg), fontSize = 13.sp)
+                            Text(pkg, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         TextButton(onClick = {
                             onSettingsChange(settings.copy(whitelist = settings.whitelist - pkg))
                         }) { Text("删", color = GuardColors.blocked) }

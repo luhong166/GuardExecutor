@@ -36,6 +36,29 @@ object AppCatalog {
     private const val SELF = "io.github.luhong166.routineguard.executor"
 
     /**
+     * 包名 → 应用名。查不到时返回包名本身，不返回空串——
+     * 界面上宁可显示 `com.foo.bar`，也不能显示空白让人以为这行坏了。
+     *
+     * 为什么要这个：控制台的「今日使用统计」与规则页的规则列表要显示应用名。
+     * 之前 `nameOf` 那个 map 只在「打开过选应用弹窗」之后才有值，
+     * 没开过就全是空的，显示成 `substringAfterLast('.')` 的残片（如「aweme」）——
+     * 那等于没做。改成直接查 PackageManager，任何时候都能拿到名字。
+     */
+    fun labelOf(context: Context, pkg: String): String {
+        val pm = context.packageManager
+        return try {
+            val ai = pm.getApplicationInfo(pkg, 0)
+            pm.getApplicationLabel(ai).toString()
+        } catch (e: PackageManager.NameNotFoundException) {
+            pkg
+        }
+    }
+
+    /** 批量版：一次查一堆包名，省得每个包各查一次。 */
+    fun labelsOf(context: Context, pkgs: Collection<String>): Map<String, String> =
+        pkgs.associateWith { labelOf(context, it) }
+
+    /**
      * 读出全部可选应用，按名称排序。
      *
      * @param includeSystem 是否包含系统应用。默认不包含：

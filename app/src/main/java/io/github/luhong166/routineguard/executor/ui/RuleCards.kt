@@ -141,9 +141,12 @@ fun GroupRulesCard(
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        val names = g.packages.map { nameOf[it] ?: it.substringAfterLast('.') }
+                        // 应用名 + 包名都写（用户 2026-12-17 21:5x 要求）
+                        val pkgs = g.packages.toList()
                         Text(
-                            names.joinToString("、"),
+                            pkgs.joinToString("、") { p ->
+                                "${nameOf[p] ?: p}（$p）"
+                            },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -270,7 +273,9 @@ fun CurfewCard(
                 if (curfew.packages.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        curfew.packages.map { nameOf[it] ?: it.substringAfterLast('.') }.joinToString("、"),
+                        curfew.packages.joinToString("、") { p ->
+                            "${nameOf[p] ?: p}（$p）"
+                        },
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

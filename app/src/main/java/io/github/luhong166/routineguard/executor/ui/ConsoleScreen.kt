@@ -136,7 +136,6 @@ fun ConsoleScreen(app: Application, refreshTick: Int) {
             Spacer(Modifier.height(12.dp))
 
             // ---- 使用统计时长 ----
-            val nameOf = remember { mutableStateOf<Map<String, String>>(emptyMap()) }
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -153,7 +152,9 @@ fun ConsoleScreen(app: Application, refreshTick: Int) {
                         daily.take(10).forEach { (pkg, secs) ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 Text(
-                                    nameOf.value[pkg] ?: pkg.substringAfterLast('.'),
+                                    // 直接查 PackageManager 拿应用名。之前用只在打开过
+                                    // 选应用弹窗后才有的 map，没开过就显示成「aweme」这种残片。
+                                    AppCatalog.labelOf(context, pkg),
                                     fontSize = 13.sp,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -189,7 +190,7 @@ fun ConsoleScreen(app: Application, refreshTick: Int) {
                             val used = ledger.dailySeconds[pkg] ?: 0L
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 Text(
-                                    r.label.ifBlank { pkg.substringAfterLast('.') },
+                                    AppCatalog.labelOf(context, pkg),
                                     fontSize = 13.sp,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -225,7 +226,7 @@ fun ConsoleScreen(app: Application, refreshTick: Int) {
                             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                 Row {
                                     Text(
-                                        rec.pkg.substringAfterLast('.'),
+                                        AppCatalog.labelOf(context, rec.pkg),
                                         fontSize = 14.sp,
                                         modifier = Modifier.weight(1f)
                                     )

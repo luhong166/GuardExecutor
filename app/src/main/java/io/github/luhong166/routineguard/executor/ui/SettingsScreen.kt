@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.luhong166.routineguard.executor.perm.PermissionCenter
 
 /**
  * 设置页。**树形结构**，不是平铺。
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.sp
  */
 private sealed class SettingsRoute {
     data object Root : SettingsRoute()
+    data object Permissions : SettingsRoute()
     data object AiNotify : SettingsRoute()
     data object Data : SettingsRoute()
     data object Guide : SettingsRoute()
@@ -54,7 +56,11 @@ private sealed class SettingsRoute {
 }
 
 @Composable
-fun SettingsScreen(app: Application) {
+fun SettingsScreen(
+    app: Application,
+    resumeTick: Int = 0,
+    onPermissionClick: (PermissionCenter.Action) -> Unit = {}
+) {
     var route by remember { mutableStateOf<SettingsRoute>(SettingsRoute.Root) }
 
     Box(
@@ -84,6 +90,18 @@ fun SettingsScreen(app: Application) {
                 SettingsRoute.AiNotify -> {
                     SettingsBackTitle("发送给 AI 的通知", onBack = { route = SettingsRoute.Root })
                     AiNotifySettings(app)
+                }
+
+                SettingsRoute.Permissions -> {
+                    SettingsBackTitle("权限", onBack = { route = SettingsRoute.Root })
+                    PermissionScreen(
+                        app = app,
+                        resumeTick = resumeTick,
+                        onPermissionClick = onPermissionClick,
+                        onGoShield = { },
+                        onGoRules = { route = SettingsRoute.Root },
+                        showActions = false
+                    )
                 }
 
                 SettingsRoute.Data -> {
@@ -154,6 +172,10 @@ private fun SettingsHome(onGo: (SettingsRoute) -> Unit) {
     ) {
         Column {
             SettingsRow("发送给 AI 的通知", "管理员、日报") { onGo(SettingsRoute.AiNotify) }
+            SettingsDivider()
+            // 权限放第二位（用户 2026-12-17 21:5x 明确：「位于第二个」）。
+            // 首次启动会直接进权限页；之后要看权限，就从这里进。
+            SettingsRow("权限", "使用情况访问、通知、Shizuku 等") { onGo(SettingsRoute.Permissions) }
             SettingsDivider()
             SettingsRow("数据", "导出设置与统计") { onGo(SettingsRoute.Data) }
             SettingsDivider()
