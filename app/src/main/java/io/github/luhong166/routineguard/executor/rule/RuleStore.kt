@@ -48,6 +48,8 @@ class RuleStore(context: Context) {
 
     fun saveRules(table: RuleTable) {
         atomicWrite(ruleFile, RuleJson.encode(table))
+        // 0.4.6: 镜像一份到公共目录，供 Operit 插件读
+        runCatching { io.github.luhong166.routineguard.executor.data.Bridge.writeRules(table) }
     }
 
     // ---- 账本 ----

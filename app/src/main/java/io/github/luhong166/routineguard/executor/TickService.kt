@@ -159,6 +159,14 @@ class TickService : Service() {
                 return
             }
 
+            // 0.4.6：镜像状态到 /sdcard/OperitGuard/status.json（供 Operit 插件读）
+            runCatching {
+                io.github.luhong166.routineguard.executor.data.Bridge.writeStatus(
+                    this, round,
+                    io.github.luhong166.routineguard.executor.rule.RuleStore(this).loadSuspension()
+                )
+            }
+
             // 日报搭在 tick 上：到了设定时间且今天没发过就发。失败不影响 tick。
             runCatching { io.github.luhong166.routineguard.executor.data.ReportScheduler.maybeSend(this) }
 

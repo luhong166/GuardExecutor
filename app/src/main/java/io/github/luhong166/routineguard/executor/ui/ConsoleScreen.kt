@@ -64,6 +64,7 @@ fun ConsoleScreen(app: Application, refreshTick: Int) {
     var stats by remember { mutableStateOf(TickEngine.peekStats(app)) }
     var events by remember { mutableStateOf(store.loadEvents()) }
     var rules by remember { mutableStateOf(store.loadRules()) }
+    var settings by remember { mutableStateOf(store.loadSettings()) }
     val perms = remember { PermissionCenter.snapshot(app) }
 
     // 每次进来（refreshTick 变）重读一遍
@@ -73,6 +74,7 @@ fun ConsoleScreen(app: Application, refreshTick: Int) {
         stats = TickEngine.peekStats(app)
         events = store.loadEvents()
         rules = store.loadRules()
+        settings = store.loadSettings()
     }
 
     Box(
@@ -103,6 +105,7 @@ fun ConsoleScreen(app: Application, refreshTick: Int) {
                     stats = TickEngine.peekStats(app)
                     events = store.loadEvents()
                     rules = store.loadRules()
+                    settings = store.loadSettings()
                 }) { Text("刷新") }
             }
 
@@ -120,6 +123,8 @@ fun ConsoleScreen(app: Application, refreshTick: Int) {
                     Spacer(Modifier.height(8.dp))
                     val running = TickEngine.lastRound != null
                     StatusLine("内核", if (running) "运行中" else "未启动", running)
+                    Spacer(Modifier.height(4.dp))
+                    StatusLine("总开关", if (settings.enabled) "开" else "关（暂停管控）", settings.enabled)
                     Spacer(Modifier.height(4.dp))
                     perms.forEach { p ->
                         val (txt, ok) = when (p.status) {
