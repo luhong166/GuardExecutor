@@ -96,6 +96,14 @@ class MainActivity : ComponentActivity() {
             // 用户 2026-12-17 21:5x：「只有第一次打开时一打开就出现权限设置，后来就不出现，直接进入了」。
             // 之后想再看权限，去 设置 → 权限（位于第二个）。
             var showPermission by remember { mutableStateOf(!hasOnboarded()) }
+
+            // 声明弹窗（0.4.4 补：0.4.3 说加了 DeclarationDialog，代码里没有）
+            // 每次进入都弹，勾了「不再显示」并确认才写 declarationSeen。
+            val declStore = remember {
+                io.github.luhong166.routineguard.executor.rule.RuleStore(applicationContext)
+            }
+            var showDeclaration by remember { mutableStateOf(!declStore.loadSettings().declarationSeen) }
+
             GuardTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     if (showPermission) {
@@ -122,6 +130,18 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+                }
+                if (showDeclaration) {
+                    io.github.luhong166.routineguard.executor.ui.DeclarationDialog(
+                        onDismiss = { showDeclaration = false },
+                        onDontShowAgain = {
+                            val s = declStore.loadSettings()
+                            declStore.saveSettings(
+                                s.copy(declarationSeen = true, updatedAtMillis = System.currentTimeMillis())
+                            )
+                            showDeclaration = false
+                        }
+                    )
                 }
             }
         }

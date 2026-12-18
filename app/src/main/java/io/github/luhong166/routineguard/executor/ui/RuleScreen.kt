@@ -114,6 +114,14 @@ fun RuleScreen(app: Application, onBack: (() -> Unit)? = null) {
 
             Spacer(Modifier.height(12.dp))
 
+            // ---- 总开关（0.4.4 补：0.4.3 的提交说明写了但代码里没有）----
+            MasterSwitchCard(settings = settings) { new ->
+                settings = new
+                store.saveSettings(new)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
             // ---- 测试单次应用锁定 ----
             // 用户 2026-12-17 21:3x 要的：不止我们验功能，也让用户自己验这个 App 管不管用。
             TestLockCard(app = app) {

@@ -60,11 +60,28 @@ class TickService : Service() {
     private val handler = Handler(workerThread.looper)
     private var looping = false
 
+    /**
+     * 真正跑 tick 的线程（0.4.4 新增）。
+     *
+     * 【为什么与 handler 分开】0.4.3 里 nudge 与 loop 都把 runRound 直接 post 到
+     * handler 线程，而 runRound 可能卡 20 秒（ShieldExecutor.runBlocking 的
+     * future.get）——一卡就把循环调度与后续 nudge 全堵在队列里，通知栏时间戳
+     * 看着就「停住」了。拆成单线程 executor 后：调度照走，轮次串行
+     * （TickEngine 自己有锁，不会并发记账）。
+     */
+    private val roundExec = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "guard-round").apply { isDaemon = true }
+    }
+
+    private fun dispatchRound() {
+        runCatching { roundExec.execute { runRound() } }
+    }
+
     /** 内部循环体。跑一轮，然后排 60 秒后再跑。 */
     private val loop = object : Runnable {
         override fun run() {
             if (!looping) return
-            runRound()
+            dispatchRound()
             // 固定间隔排下一次：不用「跑完再等 60 秒」，否则每轮的执行耗时会累积成漂移。
             // 以锚点为基准算下一次的绝对时刻，让长期平均间隔稳定在 60 秒。
             //
@@ -100,7 +117,7 @@ class TickService : Service() {
         // 注意：**必须 post 到 worker 线程**，不能在 onStartCommand 里直接调——
         // onStartCommand 跑在主线程，而 runRound 里的 runShell 会阻塞等待
         // ShieldExecutor 的主线程回调，直接调就是死锁（见 handler 注释）。
-        handler.post { runRound() }
+        dispatchRound()
 
         if (!looping) {
             looping = true
@@ -122,6 +139,7 @@ class TickService : Service() {
     override fun onDestroy() {
         looping = false
         handler.removeCallbacks(loop)
+        roundExec.shutdownNow()
         workerThread.quitSafely()
         cancelNext()
         if (instance === this) instance = null
@@ -130,25 +148,30 @@ class TickService : Service() {
 
     /** 跑一轮 tick，把结果反映到通知上。 */
     private fun runRound() {
-        val round = try {
-            TickEngine.tick(this)
+        try {
+            val round = try {
+                TickEngine.tick(this)
+            } catch (t: Throwable) {
+                // 引擎自己已经兜了大部分异常；能漏到这里说明是更底层的（比如文件系统）。
+                // 不吞：通知上直接显示，用户与我都看得到。
+                updateNotification("本轮失败：${t.javaClass.simpleName}")
+                scheduleNext()
+                return
+            }
+
+            // 日报搭在 tick 上：到了设定时间且今天没发过就发。失败不影响 tick。
+            runCatching { io.github.luhong166.routineguard.executor.data.ReportScheduler.maybeSend(this) }
+
+            val text = try { describe(round) } catch (t: Throwable) { "本轮文案失败：${t.javaClass.simpleName}" }
+            updateNotification(text)
+
+            // 每轮结束都重排一次闹钟（0.4.3 加）：
+            // 以前只在 onStartCommand 里排，等于「下一分钟」全押在闹钟自己叫醒自己这条链上。
+            // 现在循环每跑一轮就顺手把闹钟续上，链断了也能被重新接上。
+            scheduleNext()
         } catch (t: Throwable) {
-            // 引擎自己已经兜了大部分异常；能漏到这里说明是更底层的（比如文件系统）。
-            // 不吞：通知上直接显示，用户与我都看得到。
-            updateNotification("本轮失败：${t.javaClass.simpleName}")
-            return
+            // 兜底：任何漏网异常都不能把 round 线程带走（0.4.4）。
         }
-
-        // 日报搭在 tick 上：到了设定时间且今天没发过就发。失败不影响 tick。
-        runCatching { io.github.luhong166.routineguard.executor.data.ReportScheduler.maybeSend(this) }
-
-        val text = describe(round)
-        updateNotification(text)
-
-        // 每轮结束都重排一次闹钟（0.4.3 加）：
-        // 以前只在 onStartCommand 里排，等于「下一分钟」全押在闹钟自己叫醒自己这条链上。
-        // 现在循环每跑一轮就顺手把闹钟续上，链断了也能被重新接上。
-        scheduleNext()
     }
 
     /** 把一轮结果说成人话。通知栏空间小，最多两行。 */

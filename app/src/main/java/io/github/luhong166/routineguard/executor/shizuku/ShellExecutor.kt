@@ -76,9 +76,15 @@ object ShellExecutor {
         }
 
         return try {
-            // 先读流再 waitFor，防止管道写满导致死锁
-            val out = readAll(proc.inputStream)
-            val err = readAll(proc.errorStream)
+            // 0.4.4：读流放独立线程并行读，waitFor 才能真正按 timeout 生效。
+            // 旧写法「先 readAll 再 waitFor」的坑：子进程若卡住不退出（pm suspend
+            // 遇系统服务卡死），readAll 永远等 EOF，超时永远到不了 → worker 线程
+            // 永久卡死 → 之后所有 future.get(20s) 全部白等 → tick 卡住、通知停表。
+            // 并行读还能顾上大输出（dumpsys package 写满管道会阻塞子进程）。
+            val outBuf = StringBuilder()
+            val errBuf = StringBuilder()
+            val outT = Thread { outBuf.append(readAll(proc.inputStream)) }.apply { isDaemon = true; start() }
+            val errT = Thread { errBuf.append(readAll(proc.errorStream)) }.apply { isDaemon = true; start() }
             val finished = if (proc is rikka.shizuku.ShizukuRemoteProcess) {
                 proc.waitForTimeout(timeoutSeconds, TimeUnit.SECONDS)
             } else {
@@ -86,9 +92,13 @@ object ShellExecutor {
             }
             if (!finished) {
                 proc.destroy()
-                Result(-1, out, err, failure = "timeout_${timeoutSeconds}s")
+            }
+            outT.join(800)
+            errT.join(800)
+            if (!finished) {
+                Result(-1, outBuf.toString(), errBuf.toString(), failure = "timeout_${timeoutSeconds}s")
             } else {
-                Result(proc.exitValue(), out, err)
+                Result(proc.exitValue(), outBuf.toString(), errBuf.toString())
             }
         } catch (t: Throwable) {
             try { proc.destroy() } catch (_: Throwable) {}

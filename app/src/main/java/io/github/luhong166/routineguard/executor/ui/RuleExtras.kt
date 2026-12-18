@@ -282,3 +282,44 @@ private fun runTestLock(
     ))
     return ok
 }
+
+
+/**
+ * 管控总开关（0.4.4 补）。
+ * 0.4.3 的提交说明里写了 MasterSwitchCard，但代码里其实没加——
+ * 用户装机后「总开关没看到」就是这么来的。
+ */
+@Composable
+fun MasterSwitchCard(
+    settings: io.github.luhong166.routineguard.executor.data.Settings,
+    onSettingsChange: (io.github.luhong166.routineguard.executor.data.Settings) -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("管控总开关", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (settings.enabled) "开着：按规则采样、判定、封禁"
+                    else "已关：暂停管控（不采样不判定不封禁；已封的仍按原规则解封）",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = settings.enabled,
+                onCheckedChange = { on ->
+                    onSettingsChange(settings.copy(enabled = on, updatedAtMillis = System.currentTimeMillis()))
+                }
+            )
+        }
+    }
+}
