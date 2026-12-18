@@ -180,46 +180,26 @@ fun TestLockCard(
             }
 
             Spacer(Modifier.height(8.dp))
-            // 「封住它试试」与「解除」并排：用户 2026-12-17 22:1x 要求解除放旁边，
-            // 不要放最下面。理由也成立——测完想立刻解，得在同一处找得到，
-            // 不能让人往下翻一大段去控制台的封禁名单里点。
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = target != null && !busy,
-                    onClick = {
-                        val entry = target ?: return@Button
-                        busy = true
-                        // 放 IO 线程：封禁要走 shell，主线程上等会卡住界面
-                        // （0.4.2 的「只能锁不能解」就是主线程等回调等不到）
-                        scope.launch {
-                            val ok = withContext(Dispatchers.IO) {
-                                runTestLock(app, store, entry.packageName)
-                            }
-                            message = if (ok) "已封住「${entry.label}」，10 秒后自动解。"
-                            else "封禁没成功——看看权限页的 Shizuku 授权是不是没给。"
-                            busy = false
-                            onDone()
+            // 0.4.5：用户要求「只有规则，没有移除锁定」——「解除」按钮已删，
+            // 测试锁定 10 秒后由正常解封循环自动解（forceTestLock 里 earliestReleaseMillis）。
+            Button(
+                enabled = target != null && !busy,
+                onClick = {
+                    val entry = target ?: return@Button
+                    busy = true
+                    // 放 IO 线程：封禁要走 shell，主线程上等会卡住界面
+                    // （0.4.2 的「只能锁不能解」就是主线程等回调等不到）
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            runTestLock(app, store, entry.packageName)
                         }
+                        message = if (ok) "已封住「${entry.label}」，10 秒后自动解。"
+                        else "封禁没成功——看看权限页的 Shizuku 授权是不是没给。"
+                        busy = false
+                        onDone()
                     }
-                ) { Text("封住它试试") }
-
-                OutlinedButton(
-                    enabled = target != null && !busy,
-                    onClick = {
-                        val entry = target ?: return@OutlinedButton
-                        busy = true
-                        scope.launch {
-                            val ok = withContext(Dispatchers.IO) {
-                                TickEngine.forceRelease(app, entry.packageName)
-                            }
-                            message = if (ok) "已解开「${entry.label}」。"
-                            else "没解开——可能是它本来就没被封，或 Shizuku 授权没给。"
-                            busy = false
-                            onDone()
-                        }
-                    }
-                ) { Text("解除") }
-            }
+                }
+            ) { Text("封住它试试") }
 
             message?.let {
                 Spacer(Modifier.height(8.dp))

@@ -73,14 +73,8 @@ fun RuleScreen(app: Application, onBack: (() -> Unit)? = null) {
 
     // 已装应用清单：只在需要选应用时加载一次，不每次重组都扫包（那是几十毫秒的 IO）
     var apps by remember { mutableStateOf<List<AppCatalog.Entry>?>(null) }
-    var showPicker by remember { mutableStateOf(false) }
     val nameOf = remember(apps) { buildMap { apps?.forEach { put(it.packageName, it.label) } } }
 
-    // 建规则用的小表单。选中应用后会把包名与名称一起填进来。
-    var pkg by remember { mutableStateOf("") }
-    var pickedLabel by remember { mutableStateOf("") }
-    var singleMin by remember { mutableStateOf("") }
-    var dailyMin by remember { mutableStateOf("") }
 
     Box(
         modifier = Modifier
@@ -201,87 +195,6 @@ fun RuleScreen(app: Application, onBack: (() -> Unit)? = null) {
 
             Spacer(Modifier.height(12.dp))
 
-            // ---- 建规则 ----
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Text("加一条单应用限时", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(10.dp))
-                    // 选应用，不是填包名。手打包名没人记得住，那是把门槛设在用户做不到的地方。
-                    OutlinedButton(
-                        onClick = {
-                            if (apps == null) apps = AppCatalog.load(app)
-                            showPicker = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            if (pkg.isNotBlank()) (pickedLabel.ifBlank { pkg }) + " · 换一个"
-                            else "选应用"
-                        )
-                    }
-                    if (pkg.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            pkg,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = singleMin,
-                            onValueChange = { singleMin = it.filter { c -> c.isDigit() } },
-                            label = { Text("单次(分)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = dailyMin,
-                            onValueChange = { dailyMin = it.filter { c -> c.isDigit() } },
-                            label = { Text("当日(分)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = pkg.isNotBlank() && dailyMin.isNotBlank(),
-                            onClick = {
-                                val rule = AppLimitRule(
-                                    id = "rule-" + System.currentTimeMillis(),
-                                    packages = setOf(pkg),
-                                    singleMaxSeconds = singleMin.toLongOrNull()?.times(60),
-                                    dailyMaxSeconds = (dailyMin.toLongOrNull() ?: 0L) * 60,
-                                    label = pickedLabel.ifBlank { pkg.substringAfterLast('.') }
-                                )
-                                rules = rules.copy(
-                                    appLimits = rules.appLimits + rule,
-                                    updatedAtMillis = System.currentTimeMillis()
-                                )
-                                store.saveRules(rules)
-                                TickEngine.recordRuleEdit(app, "新增单应用限时：${pickedLabel.ifBlank { pkg }}")
-                                pkg = ""; pickedLabel = ""; singleMin = ""; dailyMin = ""
-                            }
-                        ) { Text("加进去") }
-                        OutlinedButton(onClick = {
-                            // 立刻跑一轮，让新规则马上影响判定
-                            TickEngine.tick(context)
-                            ledger = TickEngine.peekLedger(app)
-                            lastResult = TickEngine.lastRound
-                        }) { Text("应用并跑一轮") }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
             // ---- 封禁名单 ----
             // 这一块是应急与透明性的合成：用户被封了某个 App 时，
             // 打开这个页就能看到「封了谁、为什么、什么时候自己会解」，
@@ -318,11 +231,6 @@ fun RuleScreen(app: Application, onBack: (() -> Unit)? = null) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                TextButton(onClick = {
-                                    TickEngine.forceRelease(context, rec.pkg)
-                                    lastResult = TickEngine.lastRound
-                                    ledger = TickEngine.peekLedger(app)
-                                }) { Text("解开", color = GuardColors.blocked) }
                             }
                             if (i != suspended.lastIndex) {
                                 HorizontalDivider(
@@ -341,6 +249,21 @@ fun RuleScreen(app: Application, onBack: (() -> Unit)? = null) {
                 settings = new.copy(updatedAtMillis = System.currentTimeMillis())
                 store.saveSettings(settings)
             }
+
+            Spacer(Modifier.height(12.dp))
+
+            // ---- 单应用限时（0.4.5：表单与列表合成一张卡，与分组卡同形）----
+            AppLimitRulesCard(
+                rules = rules,
+                apps = apps ?: emptyList(),
+                nameOf = nameOf,
+                onRulesChange = { new ->
+                    rules = new
+                    store.saveRules(new)
+                    TickEngine.recordRuleEdit(app, "修改单应用限时")
+                },
+                onNeedApps = { if (apps == null) apps = AppCatalog.load(app) }
+            )
 
             Spacer(Modifier.height(12.dp))
 
@@ -374,85 +297,11 @@ fun RuleScreen(app: Application, onBack: (() -> Unit)? = null) {
 
             Spacer(Modifier.height(12.dp))
 
-            // ---- 规则列表 ----
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    if (rules.appLimits.isEmpty()) {
-                        Box(Modifier.padding(20.dp)) {
-                            Text("还没有规则", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    } else {
-                        rules.appLimits.forEachIndexed { i, r ->
-                            Row(
-                                Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    // 应用名 + 包名一起显示：应用名给人看，包名给排障与核对用。
-                                    // 用户 2026-12-17 21:5x 明确要求「都同时写上包名和应用名」。
-                                    val pkgs = r.packages.toList()
-                                    Text(
-                                        pkgs.joinToString("、") { AppCatalog.labelOf(context, it) }
-                                            .ifBlank { "—" },
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        pkgs.joinToString("、"),
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        buildString {
-                                            append("单次 ")
-                                            append(r.singleMaxSeconds?.let { LedgerMath.humanDuration(it) } ?: "不限")
-                                            append(" · 当日 ")
-                                            append(LedgerMath.humanDuration(r.dailyMaxSeconds))
-                                        },
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                TextButton(onClick = {
-                                    rules = rules.copy(
-                                        appLimits = rules.appLimits.filterNot { it.id == r.id },
-                                        updatedAtMillis = System.currentTimeMillis()
-                                    )
-                                    store.saveRules(rules)
-                                    TickEngine.recordRuleEdit(app, "删除单应用限时：${r.label}")
-                                }) { Text("删", color = GuardColors.blocked) }
-                            }
-                            if (i != rules.appLimits.lastIndex) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant,
-                                    modifier = Modifier.padding(horizontal = 20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             Spacer(Modifier.height(24.dp))
         }
 
         // 选应用弹窗。apps 为空时先加载一次，之后复用同一份清单——
         // 每开一次都重扫会卡，且清单在一次会话里几乎不会变。
-        if (showPicker) {
-            AppPickerDialog(
-                apps = apps ?: emptyList(),
-                onPick = { entry ->
-                    pkg = entry.packageName
-                    pickedLabel = entry.label
-                    showPicker = false
-                },
-                onDismiss = { showPicker = false }
-            )
-        }
     }
 }
 

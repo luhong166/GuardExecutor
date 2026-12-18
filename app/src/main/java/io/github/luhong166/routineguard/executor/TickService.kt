@@ -289,8 +289,8 @@ class TickService : Service() {
         private const val NOTIFY_ID = 1001
         private const val REQ_TICK = 2001
 
-        /** 一分钟 */
-        private const val INTERVAL_MILLIS = 60_000L
+        /** 非无障碍模式下的轮询间隔（0.4.5：60 秒 → 15 秒，用户要求「15 秒甚至更短」） */
+        private const val INTERVAL_MILLIS = 15_000L
 
         private const val ACTION_TICK = "io.github.luhong166.routineguard.executor.TICK"
 
