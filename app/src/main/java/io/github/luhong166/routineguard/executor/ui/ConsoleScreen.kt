@@ -126,6 +126,19 @@ fun ConsoleScreen(app: Application, refreshTick: Int) {
                     Spacer(Modifier.height(4.dp))
                     StatusLine("总开关", if (settings.enabled) "开" else "关（暂停管控）", settings.enabled)
                     Spacer(Modifier.height(4.dp))
+                    val bridgeErr = io.github.luhong166.routineguard.executor.data.Bridge.lastError
+                    val bridgeOk = bridgeErr.isEmpty() &&
+                        java.io.File("/sdcard/OperitGuard/status.json").exists()
+                    StatusLine(
+                        "状态镜像",
+                        when {
+                            bridgeErr.isNotEmpty() -> "写入失败：$bridgeErr"
+                            bridgeOk -> "已写入 /sdcard/OperitGuard/"
+                            else -> "还没写（内核未跑，或缺「所有文件访问」权限）"
+                        },
+                        bridgeOk
+                    )
+                    Spacer(Modifier.height(4.dp))
                     perms.forEach { p ->
                         val (txt, ok) = when (p.status) {
                             PermissionCenter.Status.GRANTED -> "已授予" to true

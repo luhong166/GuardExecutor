@@ -23,6 +23,10 @@
         tools:ignore="QueryAllPackagesPermission" />
     <!-- 电池优化豁免：没有它 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 会被系统直接拒绝（点了没反应） -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 所有文件访问：往 /sdcard/OperitGuard/ 写 status.json / rules.json 给 Operit 插件读。
+         targetSdk 35 下没有它，java.io.File 直接写 /sdcard 会被拒（0.4.6 实测写了没文件，0.4.7 补）。 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
 
     <queries>
         <intent>

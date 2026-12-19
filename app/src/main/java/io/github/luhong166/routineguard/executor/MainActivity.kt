@@ -168,6 +168,18 @@ class MainActivity : ComponentActivity() {
                 try {
                     startActivity(target)
                 } catch (e: android.content.ActivityNotFoundException) {
+                    // 所有文件访问：带包名的本应用页部分 ROM 不认，回退到总列表页
+                    if (action is PermissionCenter.Action.SpecialPage &&
+                        action.kind == PermissionCenter.SpecialKind.ALL_FILES
+                    ) {
+                        val fallback = runCatching {
+                            startActivity(
+                                Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                        if (fallback.isSuccess) return
+                    }
                     Toast.makeText(this, "这台机器打不开对应的设置页，需手动在设置里找", Toast.LENGTH_LONG).show()
                 }
             }

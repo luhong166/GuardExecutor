@@ -85,7 +85,10 @@ object PermissionCenter {
         EXACT_ALARM,
 
         /** 无障碍服务（切换监听：切换应用时立刻催一轮 tick） */
-        ACCESSIBILITY
+        ACCESSIBILITY,
+
+        /** 所有文件访问（MANAGE_EXTERNAL_STORAGE）：写 /sdcard/OperitGuard/ 用 */
+        ALL_FILES
     }
 
     /**
@@ -98,7 +101,8 @@ object PermissionCenter {
         shizukuItem(app),
         accessibilityItem(app),
         exactAlarmItem(app),
-        batteryItem(app)
+        batteryItem(app),
+        allFilesItem(app)
     )
 
     // ---- 使用情况访问权限 ----
@@ -247,6 +251,23 @@ object PermissionCenter {
         )
     }
 
+    // ---- 所有文件访问（MANAGE_EXTERNAL_STORAGE）----
+    // 0.4.7 新增：Bridge 要往 /sdcard/OperitGuard/ 写 status.json / rules.json。
+    // targetSdk 35 下没有这项权限，java.io.File 直接写 /sdcard 会被系统拒掉——
+    // 0.4.6 实测：装了 App、内核也在跑，公共目录里却一个文件都没有（appops rejectTime 对得上）。
+    // 判法用 Environment.isExternalStorageManager()，不是 checkSelfPermission。
+    private fun allFilesItem(app: Application): Item {
+        val ok = Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+            android.os.Environment.isExternalStorageManager()
+        return Item(
+            id = "all_files",
+            title = "所有文件访问",
+            why = "往 /sdcard/OperitGuard/ 写状态与规则镜像，Operit 插件才读得到。没有它，App 写了也落不了盘。",
+            status = if (ok) Status.GRANTED else Status.MISSING,
+            action = if (ok) null else Action.SpecialPage(SpecialKind.ALL_FILES)
+        )
+    }
+
     // ---- 电池优化 ----
     // 不是必须的权限，但国产 ROM 不忽略电池优化就会冻后台服务，管控直接失效。
     // 仅提示，不强制。判法用 isIgnoringBatteryOptimizations，不能用 checkSelfPermission。
@@ -300,6 +321,13 @@ object PermissionCenter {
             // 无障碍：去系统无障碍列表，用户自己找「管控执行器 · 切换监听」打开
             SpecialKind.ACCESSIBILITY ->
                 Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+
+            // 所有文件访问：先试带包名的本应用页；部分 ROM 不认时由调用方回退到总列表页
+            SpecialKind.ALL_FILES ->
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = Uri.parse("package:${context.packageName}")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
         }

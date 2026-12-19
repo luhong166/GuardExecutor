@@ -26,8 +26,13 @@ object Bridge {
 
     private fun dir(): File = File(DIR).apply { if (!exists()) mkdirs() }
 
+    /** 最近一次写失败的原因；写成功一次就清空。同进程里控制台直接读它。 */
+    @Volatile
+    var lastError: String = ""
+        private set
+
     private fun write(name: String, text: String) {
-        runCatching {
+        try {
             val target = File(dir(), name)
             val tmp = File(dir(), "$name.tmp")
             tmp.writeText(text, Charsets.UTF_8)
@@ -36,6 +41,10 @@ object Bridge {
                 target.writeText(text, Charsets.UTF_8)
                 tmp.delete()
             }
+            lastError = ""
+        } catch (t: Throwable) {
+            // 不再静默吞：0.4.6 就是吞了，才看不出「没生成文件」是权限被拒
+            lastError = "${t.javaClass.simpleName}: ${t.message ?: ""}"
         }
     }
 
