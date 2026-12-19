@@ -39,7 +39,10 @@ object PermissionCenter {
         NOT_REQUIRED,
 
         /** 已授予但实际用不了（例如 AppOps 显示禁止，或 Shizuku 未运行） */
-        BLOCKED
+        BLOCKED,
+
+        /** 系统不给查（例如自启动），只能由用户自己去设置里确认（0.4.8） */
+        INFO
     }
 
     /** 一项权限的完整描述。UI 直接拿去渲染，不用自己拼判断。 */
@@ -88,7 +91,10 @@ object PermissionCenter {
         ACCESSIBILITY,
 
         /** 所有文件访问（MANAGE_EXTERNAL_STORAGE）：写 /sdcard/OperitGuard/ 用 */
-        ALL_FILES
+        ALL_FILES,
+
+        /** 自启动／应用启动管理（荣耀没有可查询的接口，只能引导去设置） */
+        AUTOSTART
     }
 
     /**
@@ -102,7 +108,8 @@ object PermissionCenter {
         accessibilityItem(app),
         exactAlarmItem(app),
         batteryItem(app),
-        allFilesItem(app)
+        allFilesItem(app),
+        autostartItem(app)
     )
 
     // ---- 使用情况访问权限 ----
@@ -268,6 +275,21 @@ object PermissionCenter {
         )
     }
 
+    // ---- 自启动（0.4.8 新增，用户要求）----
+    // 荣耀的「应用启动管理」没有公开的查询接口，App 查不到自己有没有被允许自启动，
+    // 所以这一项不报状态（Status.INFO），只给一个入口让用户自己去开。
+    // 为什么重要：不开的话，重启后 BootReceiver 不一定被放行、后台服务也会被系统清——
+    // 前台采样「有时行有时不行」，一半是事件丢，一半是服务被系统收了。
+    private fun autostartItem(app: Application): Item {
+        return Item(
+            id = "autostart",
+            title = "自启动（应用启动管理）",
+            why = "允许自启动、关联启动、后台活动。不开的话服务被系统清掉后不会再起来，采样就会断断续续。",
+            status = Status.INFO,
+            action = Action.SpecialPage(SpecialKind.AUTOSTART)
+        )
+    }
+
     // ---- 电池优化 ----
     // 不是必须的权限，但国产 ROM 不忽略电池优化就会冻后台服务，管控直接失效。
     // 仅提示，不强制。判法用 isIgnoringBatteryOptimizations，不能用 checkSelfPermission。
@@ -328,6 +350,17 @@ object PermissionCenter {
             SpecialKind.ALL_FILES ->
                 Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
                     data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+
+            // 自启动：荣耀「应用启动管理」的页面。组件名按社区通行写法试，
+            // 打不开时由 MainActivity 回退到本应用的系统详情页。
+            SpecialKind.AUTOSTART ->
+                Intent().apply {
+                    setComponent(android.content.ComponentName(
+                        "com.hihonor.systemmanager",
+                        "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+                    ))
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
         }

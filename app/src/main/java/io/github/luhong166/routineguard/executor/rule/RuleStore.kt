@@ -125,6 +125,17 @@ class RuleStore(context: Context) {
         atomicWrite(eventsFile, EventLogCodec.encode(next))
     }
 
+    // ---- 事件流游标（0.4.8）----
+    // 上次 queryEvents 查到哪一刻（毫秒）。下次从这儿往后读，荣耀丢事件也不怕漏。
+    private val cursorFile = File(dir, "sampler_cursor.txt")
+
+    fun loadCursor(): Long =
+        runCatching { cursorFile.readText(Charsets.UTF_8).trim().toLong() }.getOrDefault(0L)
+
+    fun saveCursor(v: Long) {
+        runCatching { cursorFile.writeText(v.toString(), Charsets.UTF_8) }
+    }
+
     /**
      * 原子写：先写 .tmp，再改名盖掉正式文件。
      *

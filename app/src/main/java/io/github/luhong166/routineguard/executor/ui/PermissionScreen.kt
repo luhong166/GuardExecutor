@@ -308,6 +308,28 @@ private fun PermissionRow(
 
             PermissionCenter.Status.BLOCKED ->
                 StatusText("不可用", GuardColors.blocked)
+
+            // 0.4.8：系统查不到的项（自启动）——给「去设置」按钮，点了跳系统页
+            PermissionCenter.Status.INFO -> {
+                if (action != null) {
+                    TextButton(
+                        onClick = { onClick(action) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            horizontal = 10.dp,
+                            vertical = 0.dp
+                        )
+                    ) {
+                        Text(
+                            "去设置",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                } else {
+                    StatusText("手动确认", MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }

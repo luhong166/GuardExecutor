@@ -180,6 +180,22 @@ class MainActivity : ComponentActivity() {
                         }
                         if (fallback.isSuccess) return
                     }
+                    // 自启动：荣耀的启动管理页打不开时，退回本应用的系统详情页
+                    if (action is PermissionCenter.Action.SpecialPage &&
+                        action.kind == PermissionCenter.SpecialKind.AUTOSTART
+                    ) {
+                        val fallback = runCatching {
+                            startActivity(
+                                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                    .setData(android.net.Uri.parse("package:$packageName"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                        if (fallback.isSuccess) {
+                            Toast.makeText(this, "没找到启动管理页，已打开应用详情；请把「自启动」「关联启动」「后台活动」都打开", Toast.LENGTH_LONG).show()
+                            return
+                        }
+                    }
                     Toast.makeText(this, "这台机器打不开对应的设置页，需手动在设置里找", Toast.LENGTH_LONG).show()
                 }
             }

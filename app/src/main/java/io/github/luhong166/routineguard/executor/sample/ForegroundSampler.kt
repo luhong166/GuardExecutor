@@ -35,6 +35,77 @@ object ForegroundSampler {
 
     enum class Source { EVENTS, STATS, NONE }
 
+    /** 一次前台切换（0.4.8）：谁、什么时候。 */
+    data class SwitchEvent(val atMillis: Long, val pkg: String)
+
+    /**
+     * 增量扫描的结果（0.4.8）。
+     *
+     * 为什么要有它：以前每次 tick 都去 queryEvents 里找「窗口内最后一条 RESUMED」，
+     * 荣耀会丢事件，丢一条就读不到或者读成旧包——表现就是「有时可以有时不行」。
+     * 改成从上次游标往后读：丢不了（只要游标往前推），每次只查一小段也便宜。
+     */
+    data class Scan(
+        /** 新发现的切换（时间升序，已去重） */
+        val switches: List<SwitchEvent>,
+        /** 扫描后的当前前台 */
+        val foreground: String?,
+        val source: Source,
+        /** 当前前台开始的时刻（系统事件里的时间戳） */
+        val resumedAtMillis: Long?,
+        /** 下次从哪个时刻查起 */
+        val cursorMillis: Long
+    )
+
+    /**
+     * 从 [cursorMillis] 起往后增量扫事件流。
+     *
+     * - 游标为 0 或太旧（超过 24 小时）：只回溯 24 小时取「最后一条 RESUMED」当基线，
+     *   这一段不当作新切换去记日志（否则一装完就刷出一屏旧记录）。
+     * - 读到 RESUMED 就更新 lastPkg/lastAt，连续同一个包只算一次切换。
+     * - 整段没有 RESUMED（可能刚重启或权限掉了）：退回老的 [sample]。
+     */
+    fun scanSince(context: Context, cursorMillis: Long): Scan {
+        val app = context.applicationContext
+        val usm = app.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            ?: return Scan(emptyList(), null, Source.NONE, null, cursorMillis)
+        val now = System.currentTimeMillis()
+        val baseline = cursorMillis <= 0L || cursorMillis < now - FULL_WINDOW
+        val from = if (baseline) now - FULL_WINDOW else cursorMillis
+
+        val switches = mutableListOf<SwitchEvent>()
+        var lastPkg: String? = null
+        var lastAt: Long? = null
+
+        runCatching {
+            val events = usm.queryEvents(from, now)
+            val e = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e)
+                when (e.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED,
+                    @Suppress("DEPRECATION") UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                        val pkg = e.packageName
+                        if (!pkg.isNullOrEmpty()) {
+                            if (pkg != lastPkg) {
+                                if (!baseline) switches += SwitchEvent(e.timeStamp, pkg)
+                                lastPkg = pkg
+                            }
+                            lastAt = e.timeStamp
+                        }
+                    }
+                }
+            }
+        }
+
+        if (lastPkg != null) {
+            return Scan(switches, lastPkg, Source.EVENTS, lastAt, now - 1000L)
+        }
+        // 这一段一条 RESUMED 都没有：退回老路（也顺手把游标推到 now）
+        val s = sample(app)
+        return Scan(switches, s.packageName, s.source, s.resumedAtMillis, now - 1000L)
+    }
+
     /** 最近窗口：绝大多数情况下够用，快。 */
     private const val RECENT_WINDOW = 10 * 60 * 1000L
 

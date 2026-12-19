@@ -181,12 +181,32 @@ object TickEngine {
             return round
         }
 
-        // ---- 1. 采样 ----
+        // ---- 1. 采样（0.4.8：增量事件流 + 切换写日志）----
         // 权限没给时采样一定拿不到东西。不在这里做权限判断，只如实记录——
         // 判定逻辑不该依赖权限状态，它只认"读到什么"。
-        val sample = runCatching { ForegroundSampler.sample(app) }.getOrElse {
+        val cursor = store.loadCursor()
+        val scan = runCatching { ForegroundSampler.scanSince(app, cursor) }.getOrElse {
             problem = (problem?.plus("；") ?: "") + "采样异常：${it.message}"
-            ForegroundSampler.Sample(null, ForegroundSampler.Source.NONE, null, now)
+            ForegroundSampler.Scan(emptyList(), null, ForegroundSampler.Source.NONE, null, cursor)
+        }
+        val sample = ForegroundSampler.Sample(
+            scan.foreground, scan.source, scan.resumedAtMillis, now
+        )
+        runCatching { store.saveCursor(scan.cursorMillis) }
+        // 把新发现的切换写进事件日志（一次最多 30 条，防补扫刷屏）
+        scan.switches.takeLast(30).forEach { sw ->
+            val label = runCatching {
+                val pm = app.packageManager
+                pm.getApplicationLabel(pm.getApplicationInfo(sw.pkg, 0)).toString()
+            }.getOrDefault(sw.pkg)
+            store.appendEvent(
+                GuardEvent(
+                    at = sw.atMillis,
+                    kind = GuardEvent.Kind.SWITCH,
+                    pkg = sw.pkg,
+                    text = "切到「$label」"
+                )
+            )
         }
 
         // ---- 2. 记账 ----
@@ -199,7 +219,7 @@ object TickEngine {
         }
 
         val newLedger = try {
-            LedgerMath.onTick(oldLedger, today, sample.packageName, now, groupOf)
+            LedgerMath.onTick(oldLedger, today, sample.packageName, now, groupOf, sample.resumedAtMillis)
         } catch (e: Exception) {
             problem = (problem?.plus("；") ?: "") + "记账异常：${e.message}"
             oldLedger

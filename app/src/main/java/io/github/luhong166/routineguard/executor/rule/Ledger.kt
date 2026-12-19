@@ -60,7 +60,8 @@ object LedgerMath {
         today: String,
         foreground: String?,
         nowMillis: Long,
-        groupOf: (String) -> Set<String>
+        groupOf: (String) -> Set<String>,
+        sinceMillis: Long? = null
     ): Ledger {
         // 跨日：直接换新账本。不清零——清零要逐个键删，写错一处就留了脏数据，
         // 换新对象天然干净，也省得处理"昨天没跑完的轮次"。
@@ -83,27 +84,25 @@ object LedgerMath {
 
         val sameAsBefore = foreground == ledger.currentPackage
 
-        val newStreak = if (sameAsBefore) ledger.currentStreakSeconds + elapsedSeconds else 0L
-        val newSince = if (sameAsBefore) ledger.currentSinceMillis else nowMillis
+        // 0.4.8：切过来时用系统事件里的切换时刻（sinceMillis）当起点，
+        // 不再拿本轮 tick 时刻凑——连用时长从真正切进来的那一秒算起，更准。
+        // 钳在 [上次 tick, 现在] 之间：切得早的（或旧事件）不会把隔夜时间算进来。
+        val floor = if (ledger.lastTickMillis == 0L) nowMillis else ledger.lastTickMillis
+        val switchAt = (sinceMillis ?: nowMillis).coerceIn(floor, nowMillis)
+        val addedSeconds = if (sameAsBefore) elapsedSeconds
+        else ((nowMillis - switchAt) / 1000).coerceIn(0, 600)
 
-        // 只把"这一轮"的量累进当日总量，并且**只在仍然停在本包时**累加。
-        // 为什么不把上一轮的量在这里补进总量：上一轮每 tick 都在累，早已在总量里了。
-        val daily = if (sameAsBefore) {
-            ledger.dailySeconds + (foreground to (ledger.dailySeconds[foreground] ?: 0L) + elapsedSeconds)
-        } else {
-            // 刚切过来，这一轮从 0 起，本次 tick 不增加任何量（间隔是上一个包占用的）
-            ledger.dailySeconds
-        }
+        val newStreak = if (sameAsBefore) ledger.currentStreakSeconds + elapsedSeconds else addedSeconds
+        val newSince = if (sameAsBefore) ledger.currentSinceMillis else switchAt
 
-        val groups = if (sameAsBefore) {
-            val touched = groupOf(foreground)
-            ledger.groupSeconds.toMutableMap().apply {
-                touched.forEach { gid ->
-                    this[gid] = (this[gid] ?: 0L) + elapsedSeconds
-                }
+        // 这一轮的量累进当日总量：还在本包就加 elapsedSeconds，刚切过来就加
+        // 「从切换那一刻到现在的秒数」（addedSeconds，钳过 0～600）。
+        val daily = ledger.dailySeconds + (foreground to ((ledger.dailySeconds[foreground] ?: 0L) + addedSeconds))
+
+        val groups = ledger.groupSeconds.toMutableMap().apply {
+            groupOf(foreground).forEach { gid ->
+                this[gid] = (this[gid] ?: 0L) + addedSeconds
             }
-        } else {
-            ledger.groupSeconds
         }
 
         return ledger.copy(

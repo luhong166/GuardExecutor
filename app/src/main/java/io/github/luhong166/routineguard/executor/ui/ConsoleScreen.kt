@@ -145,6 +145,7 @@ fun ConsoleScreen(app: Application, refreshTick: Int) {
                             PermissionCenter.Status.NOT_REQUIRED -> "不需要" to true
                             PermissionCenter.Status.MISSING -> "待授予" to false
                             PermissionCenter.Status.BLOCKED -> "不可用" to false
+                            PermissionCenter.Status.INFO -> "去设置里看" to false
                         }
                         StatusLine(p.title, txt, ok)
                     }

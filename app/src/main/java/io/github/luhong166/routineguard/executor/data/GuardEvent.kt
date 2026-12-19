@@ -46,7 +46,10 @@ data class GuardEvent(
         SERVICE,
 
         /** 通知发送（日报、拦截通知等） */
-        NOTIFY
+        NOTIFY,
+
+        /** 前台切换到另一个应用（0.4.8） */
+        SWITCH
     }
 }
 
@@ -55,7 +58,7 @@ object EventLogCodec {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     /** 最多保留条数。太多会让日志文件无限长大，控制台的日志页也翻不完。 */
-    const val CAP = 300
+    const val CAP = 600
 
     fun encode(list: List<GuardEvent>): String =
         json.encodeToString(kotlinx.serialization.builtins.ListSerializer(GuardEvent.serializer()), list)
